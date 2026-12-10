@@ -2,6 +2,8 @@ import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
 import { createApp } from './app.js';
 import { parseEnvironment } from './config/env.js';
+import { createLogger } from './config/logger.js';
+import { manageLifecycle } from './lifecycle.js';
 
 dotenv.config({
   path: fileURLToPath(new URL('../.env', import.meta.url)),
@@ -13,41 +15,24 @@ let config;
 try {
   config = parseEnvironment(process.env);
 } catch (error) {
-  console.error(error.message);
+  createLogger().fatal({ event: 'configuration_invalid' }, error.message);
   process.exit(1);
 }
 
-const server = createApp().listen(config.PORT, config.HOST, () => {
-  console.info(`Notes API listening on http://${config.HOST}:${config.PORT}`);
+const logger = createLogger({ level: config.LOG_LEVEL });
+const server = createApp({ logger }).listen(config.PORT, config.HOST, () => {
+  logger.info(
+    { event: 'server_started', host: config.HOST, port: config.PORT },
+    'I started the Notes API.',
+  );
 });
 
 server.on('error', (error) => {
-  console.error(`Unable to start Notes API (${error.code || 'UNKNOWN'}).`);
+  logger.fatal(
+    { event: 'startup_failed', code: error.code },
+    'I could not start the Notes API.',
+  );
   process.exitCode = 1;
 });
 
-let shuttingDown = false;
-
-function shutdown(signal) {
-  if (shuttingDown) return;
-  shuttingDown = true;
-  console.info(`Received ${signal}; closing the HTTP server.`);
-
-  const deadline = setTimeout(() => {
-    console.error('HTTP shutdown exceeded the 10-second deadline.');
-    server.closeAllConnections();
-    process.exit(1);
-  }, 10_000);
-  deadline.unref();
-
-  server.close((error) => {
-    clearTimeout(deadline);
-    if (error) {
-      console.error('HTTP server could not shut down cleanly.');
-      process.exitCode = 1;
-    }
-  });
-}
-
-process.on('SIGINT', shutdown);
-process.on('SIGTERM', shutdown);
+manageLifecycle(server, logger);

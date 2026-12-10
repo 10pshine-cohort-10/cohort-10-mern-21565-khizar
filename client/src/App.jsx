@@ -1,11 +1,11 @@
 export default function App() {
   return (
     <main className="welcome">
-      <p className="eyebrow">Your personal workspace</p>
-      <h1>{import.meta.env.VITE_APP_NAME || 'Notes App'}</h1>
-      <p>A place for your ideas, plans, and everyday notes.</p>
+      <p className="eyebrow">My personal workspace</p>
+      <h1>{import.meta.env.VITE_APP_NAME || 'My Notes'}</h1>
+      <p>I keep my ideas, plans, and everyday notes here.</p>
       <p className="notice">
-        Coming soon: private accounts and rich text notes.
+        I'll be able to sign in and write private, formatted notes here soon.
       </p>
     </main>
   );

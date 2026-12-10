@@ -15,6 +15,7 @@ export default [
   {
     files: ['server/**/*.js', '*.js', 'client/vite.config.js'],
     languageOptions: { globals: globals.node },
+    rules: { 'no-unused-vars': ['error', { argsIgnorePattern: '^_' }] },
   },
   {
     files: ['server/tests/**/*.js'],

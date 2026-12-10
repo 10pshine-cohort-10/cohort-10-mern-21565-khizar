@@ -1,11 +1,14 @@
 import { expect } from 'chai';
 import request from 'supertest';
+import { createLogger } from '../src/config/logger.js';
 import { createApp } from '../src/app.js';
 import { parseEnvironment } from '../src/config/env.js';
 
 describe('Application foundation', () => {
   it('serves an uncached health response without framework identification', async () => {
-    const response = await request(createApp())
+    const response = await request(
+      createApp({ logger: createLogger({ level: 'silent' }) }),
+    )
       .get('/api/health')
       .expect('Content-Type', /json/)
       .expect('Cache-Control', 'no-store')
@@ -16,7 +19,9 @@ describe('Application foundation', () => {
   });
 
   it('returns not found for unknown routes', async () => {
-    await request(createApp()).get('/api/missing').expect(404);
+    await request(createApp({ logger: createLogger({ level: 'silent' }) }))
+      .get('/api/missing')
+      .expect(404);
   });
 });
 
@@ -26,6 +31,7 @@ describe('Environment configuration', () => {
       NODE_ENV: 'development',
       HOST: '127.0.0.1',
       PORT: 3000,
+      LOG_LEVEL: 'info',
     });
   });
 
@@ -41,6 +47,7 @@ describe('Environment configuration', () => {
       NODE_ENV: 'production',
       HOST: '0.0.0.0',
       PORT: 8080,
+      LOG_LEVEL: 'info',
     });
     expect(Object.isFrozen(config)).to.equal(true);
   });
@@ -48,7 +55,7 @@ describe('Environment configuration', () => {
   for (const port of ['', 'abc', '0', '-1', '65536', '3.5']) {
     it(`rejects invalid port ${JSON.stringify(port)}`, () => {
       expect(() => parseEnvironment({ PORT: port })).to.throw(
-        'Invalid environment configuration: PORT',
+        'I cannot start with invalid environment settings: PORT',
       );
     });
   }
@@ -56,12 +63,19 @@ describe('Environment configuration', () => {
   it('rejects invalid modes without leaking their values', () => {
     expect(() =>
       parseEnvironment({ NODE_ENV: 'sensitive-invalid-value' }),
-    ).to.throw(/^Invalid environment configuration: NODE_ENV$/);
+    ).to.throw(/^I cannot start with invalid environment settings: NODE_ENV$/);
   });
 
   it('rejects an empty host', () => {
     expect(() => parseEnvironment({ HOST: ' ' })).to.throw(
-      'Invalid environment configuration: HOST',
+      'I cannot start with invalid environment settings: HOST',
+    );
+  });
+
+  it('accepts a configured log level and rejects unknown levels', () => {
+    expect(parseEnvironment({ LOG_LEVEL: 'warn' }).LOG_LEVEL).to.equal('warn');
+    expect(() => parseEnvironment({ LOG_LEVEL: 'verbose' })).to.throw(
+      'I cannot start with invalid environment settings: LOG_LEVEL',
     );
   });
 });
