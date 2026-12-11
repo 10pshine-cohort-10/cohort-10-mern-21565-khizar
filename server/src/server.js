@@ -53,5 +53,7 @@ try {
     });
   }
 } catch {
-  lifecycle.shutdown('startup_failed', 1);
+  if (!lifecycle.isShuttingDown()) {
+    lifecycle.shutdown('startup_failed', 1);
+  }
 }

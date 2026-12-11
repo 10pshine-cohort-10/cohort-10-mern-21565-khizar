@@ -24,7 +24,7 @@ their following modules.
 
 ## What I need locally
 
-I use a supported Node.js release, version 22.14 or newer, npm 10 or newer, and
+I use Node.js 22.14+ within the 22.x line or Node.js 24+, npm 10 or newer, and
 Git and MongoDB 8.x for normal application startup. I can use `nvm install` and `nvm use` to select the latest patched Node 22
 release through `.nvmrc`. I run MongoDB locally or supply a dedicated development connection URI.
 I do not need a running MongoDB installation for the tests: they start an isolated

@@ -5,15 +5,27 @@ import { fileURLToPath } from 'node:url';
  * @param {string} uri
  * @param {number} port
  * @param {boolean} [stopWhenReady]
+ * @param {boolean} [stopDuringIndexes]
  * @returns {Promise<{ code: number | null, output: string, errors: string }>}
  */
-export function runServer(uri, port, stopWhenReady = false) {
+export function runServer(
+  uri,
+  port,
+  stopWhenReady = false,
+  stopDuringIndexes = false,
+) {
   return new Promise((resolve, reject) => {
     const child = fork(
       fileURLToPath(new URL('../../src/server.js', import.meta.url)),
       [],
       {
         silent: true,
+        execArgv: stopDuringIndexes
+          ? [
+              '--import',
+              new URL('../fixtures/pending-indexes.js', import.meta.url).href,
+            ]
+          : [],
         env: {
           ...process.env,
           NODE_ENV: 'test',
@@ -38,6 +50,12 @@ export function runServer(uri, port, stopWhenReady = false) {
         !signaled &&
         output.includes('"event":"server_started"')
       ) {
+        signaled = true;
+        child.kill('SIGTERM');
+      }
+    });
+    child.on('message', (message) => {
+      if (stopDuringIndexes && message === 'indexes_pending' && !signaled) {
         signaled = true;
         child.kill('SIGTERM');
       }

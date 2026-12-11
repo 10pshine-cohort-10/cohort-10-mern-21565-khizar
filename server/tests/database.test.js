@@ -287,6 +287,15 @@ describe('MongoDB persistence and repositories', function () {
     );
   });
 
+  it('preserves successful signal shutdown while index creation is pending', async () => {
+    const result = await runServer(fixture.uri, 3000, false, true);
+    expect(result.code).to.equal(0);
+    expect(result.errors).to.equal('');
+    expect(result.output).to.include('shutdown_started');
+    expect(result.output).to.include('database_disconnected');
+    expect(result.output).not.to.include('server_started');
+  });
+
   it('disconnects MongoDB when the HTTP port is occupied', async () => {
     const blocker = createServer().listen(0, '127.0.0.1');
     await once(blocker, 'listening');
