@@ -2,7 +2,11 @@ import { expect } from 'chai';
 import request from 'supertest';
 import { createLogger } from '../src/config/logger.js';
 import { createApp } from '../src/app.js';
-import { parseEnvironment } from '../src/config/env.js';
+import { parseEnvironment as parse } from '../src/config/env.js';
+
+/** @param {Record<string, unknown>} values */
+const parseEnvironment = (values) =>
+  parse({ MONGODB_URI: 'mongodb://127.0.0.1:27017/notes_test', ...values });
 
 describe('Application foundation', () => {
   it('serves an uncached health response without framework identification', async () => {
@@ -29,6 +33,7 @@ describe('Application foundation', () => {
 describe('Environment configuration', () => {
   it('provides local defaults without requiring future module secrets', () => {
     expect(parseEnvironment({})).to.deep.equal({
+      MONGODB_URI: 'mongodb://127.0.0.1:27017/notes_test',
       NODE_ENV: 'development',
       HOST: '127.0.0.1',
       PORT: 3000,
@@ -45,6 +50,7 @@ describe('Environment configuration', () => {
     });
 
     expect(config).to.deep.equal({
+      MONGODB_URI: 'mongodb://127.0.0.1:27017/notes_test',
       NODE_ENV: 'production',
       HOST: '0.0.0.0',
       PORT: 8080,
@@ -65,6 +71,14 @@ describe('Environment configuration', () => {
     expect(() =>
       parseEnvironment({ NODE_ENV: 'sensitive-invalid-value' }),
     ).to.throw(/^I cannot start with invalid environment settings: NODE_ENV$/);
+  });
+
+  it('requires a MongoDB URI without exposing invalid values', () => {
+    for (const uri of [undefined, '', 'https://private-secret', 'mongodb://']) {
+      expect(() => parseEnvironment({ MONGODB_URI: uri })).to.throw(
+        /^I cannot start with invalid environment settings: MONGODB_URI$/,
+      );
+    }
   });
 
   it('rejects an empty host', () => {

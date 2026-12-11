@@ -1,3 +1,5 @@
+import { createServer } from 'node:http';
+import { createDatabase } from './config/database.js';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
 import { createApp } from './app.js';
@@ -26,19 +28,30 @@ try {
 }
 
 const logger = createLogger({ level: config.LOG_LEVEL });
-const server = createApp({ logger }).listen(config.PORT, config.HOST, () => {
-  logger.info(
-    { event: 'server_started', host: config.HOST, port: config.PORT },
-    'I started the Notes API.',
-  );
+const database = createDatabase(logger);
+const app = createApp({
+  logger,
+  isReady: async () =>
+    !lifecycle.isShuttingDown() && (await database.isReady()),
+});
+const server = createServer(app);
+const lifecycle = manageLifecycle(server, logger, () => database.disconnect());
+
+server.on('error', () => {
+  logger.fatal({ event: 'startup_failed' }, 'I could not start the Notes API.');
+  lifecycle.shutdown('startup_failed', 1);
 });
 
-server.on('error', (error) => {
-  logger.fatal(
-    { event: 'startup_failed', code: 'code' in error ? error.code : undefined },
-    'I could not start the Notes API.',
-  );
-  process.exitCode = 1;
-});
-
-manageLifecycle(server, logger);
+try {
+  await database.connect(config.MONGODB_URI);
+  if (!lifecycle.isShuttingDown()) {
+    server.listen(config.PORT, config.HOST, () => {
+      logger.info(
+        { event: 'server_started', host: config.HOST, port: config.PORT },
+        'I started the Notes API.',
+      );
+    });
+  }
+} catch {
+  lifecycle.shutdown('startup_failed', 1);
+}

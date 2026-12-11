@@ -82,7 +82,11 @@ describe('Process lifecycle', function () {
         process.execPath,
         [fileURLToPath(new URL('../src/server.js', import.meta.url))],
         {
-          env: { ...process.env, PORT: 'private-invalid-port' },
+          env: {
+            ...process.env,
+            PORT: 'private-invalid-port',
+            MONGODB_URI: 'mongodb://127.0.0.1:27017/notes_test',
+          },
         },
       );
     } catch (error) {

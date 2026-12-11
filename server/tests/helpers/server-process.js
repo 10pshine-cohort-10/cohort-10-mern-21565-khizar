@@ -1,0 +1,57 @@
+import { fork } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+/**
+ * @param {string} uri
+ * @param {number} port
+ * @param {boolean} [stopWhenReady]
+ * @returns {Promise<{ code: number | null, output: string, errors: string }>}
+ */
+export function runServer(uri, port, stopWhenReady = false) {
+  return new Promise((resolve, reject) => {
+    const child = fork(
+      fileURLToPath(new URL('../../src/server.js', import.meta.url)),
+      [],
+      {
+        silent: true,
+        env: {
+          ...process.env,
+          NODE_ENV: 'test',
+          HOST: '127.0.0.1',
+          PORT: String(port),
+          MONGODB_URI: uri,
+          LOG_LEVEL: 'info',
+        },
+      },
+    );
+    let output = '';
+    let errors = '';
+    let signaled = false;
+    const timeout = setTimeout(() => {
+      child.kill('SIGKILL');
+      reject(new Error('I timed out waiting for the test server to exit.'));
+    }, 15000);
+    child.stdout?.on('data', (/** @type {Buffer} */ chunk) => {
+      output += chunk.toString();
+      if (
+        stopWhenReady &&
+        !signaled &&
+        output.includes('"event":"server_started"')
+      ) {
+        signaled = true;
+        child.kill('SIGTERM');
+      }
+    });
+    child.stderr?.on('data', (/** @type {Buffer} */ chunk) => {
+      errors += chunk.toString();
+    });
+    child.once('error', (error) => {
+      clearTimeout(timeout);
+      reject(error);
+    });
+    child.once('close', (code) => {
+      clearTimeout(timeout);
+      resolve({ code, output, errors });
+    });
+  });
+}

@@ -1,4 +1,12 @@
 const definitions = {
+  CONFLICT: {
+    status: 409,
+    message: 'I cannot save a record with values already in use.',
+  },
+  DATABASE_UNAVAILABLE: {
+    status: 503,
+    message: 'I cannot reach the database right now.',
+  },
   NOT_FOUND: {
     status: 404,
     message: 'I could not find the requested resource.',
