@@ -3,6 +3,10 @@ import { createLogger } from './config/logger.js';
 import { requestLogging } from './middleware/request-logging.js';
 import { errorHandler, notFound } from './middleware/error-handler.js';
 
+/**
+ * @param {{ logger?: import("pino").Logger, routes?: import("express").Router }} [options]
+ * @returns {import("express").Express}
+ */
 export function createApp({ logger = createLogger(), routes } = {}) {
   const app = express();
   app.disable('x-powered-by');

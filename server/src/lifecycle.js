@@ -1,8 +1,17 @@
+/**
+ * @param {import("node:http").Server} server
+ * @param {import("pino").Logger} logger
+ * @returns {void}
+ */
 export function manageLifecycle(server, logger) {
   let shuttingDown = false;
 
+  /**
+   * @param {"SIGINT" | "SIGTERM" | "uncaught_exception" | "unhandled_rejection"} reason
+   * @param {number} [exitCode]
+   */
   function shutdown(reason, exitCode = 0) {
-    process.exitCode = Math.max(process.exitCode || 0, exitCode);
+    process.exitCode = Math.max(Number(process.exitCode) || 0, exitCode);
     if (shuttingDown) return;
     shuttingDown = true;
     logger.info(

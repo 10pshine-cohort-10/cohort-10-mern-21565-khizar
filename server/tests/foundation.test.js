@@ -6,6 +6,7 @@ import { parseEnvironment } from '../src/config/env.js';
 
 describe('Application foundation', () => {
   it('serves an uncached health response without framework identification', async () => {
+    /** @type {import("./types.js").TestResponse<{ status: "ok" }>} */
     const response = await request(
       createApp({ logger: createLogger({ level: 'silent' }) }),
     )

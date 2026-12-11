@@ -10,12 +10,18 @@ dotenv.config({
   quiet: true,
 });
 
+/** @type {import("./config/env.js").Environment} */
 let config;
 
 try {
   config = parseEnvironment(process.env);
 } catch (error) {
-  createLogger().fatal({ event: 'configuration_invalid' }, error.message);
+  createLogger().fatal(
+    { event: 'configuration_invalid' },
+    error instanceof Error
+      ? error.message
+      : 'Invalid environment configuration.',
+  );
   process.exit(1);
 }
 
@@ -29,7 +35,7 @@ const server = createApp({ logger }).listen(config.PORT, config.HOST, () => {
 
 server.on('error', (error) => {
   logger.fatal(
-    { event: 'startup_failed', code: error.code },
+    { event: 'startup_failed', code: 'code' in error ? error.code : undefined },
     'I could not start the Notes API.',
   );
   process.exitCode = 1;

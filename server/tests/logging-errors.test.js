@@ -7,7 +7,12 @@ import { createApp } from '../src/app.js';
 import { createLogger } from '../src/config/logger.js';
 import { AppError } from '../src/errors/app-error.js';
 
+/**
+ * @param {import("pino").LevelWithSilent} [level]
+ * @returns {{ app: import("express").Express, logger: import("pino").Logger, records: import("./types.js").LogRecord[] }}
+ */
 function setup(level = 'info') {
+  /** @type {import("./types.js").LogRecord[]} */
   const records = [];
   const destination = new Writable({
     write(chunk, _encoding, callback) {
@@ -61,7 +66,7 @@ describe('Request logging', () => {
       reqId: first.headers['x-request-id'],
     });
     expect(records[0].responseTime).to.be.a('number');
-    expect(records[0].res.statusCode).to.equal(200);
+    expect(records[0].res?.statusCode).to.equal(200);
     expect(JSON.stringify(records)).not.to.include('untrusted-id');
   });
 
@@ -110,6 +115,7 @@ describe('Request logging', () => {
 describe('Global error handling', () => {
   it('returns a safe JSON 404 with a matching request ID and warning log', async () => {
     const { app, records } = setup();
+    /** @type {import("./types.js").TestResponse<import("../src/types.js").ErrorResponse>} */
     const response = await request(app)
       .get('/private-path?token=private-query')
       .expect(404);
@@ -136,6 +142,7 @@ describe('Global error handling', () => {
 
   it('maps schema validation failures without returning submitted values', async () => {
     const { app, records } = setup();
+    /** @type {import("./types.js").TestResponse<import("../src/types.js").ErrorResponse>} */
     const response = await request(app)
       .post('/api/validate')
       .send({ title: 42, password: 'private-password' })
@@ -151,6 +158,7 @@ describe('Global error handling', () => {
 
   it('maps malformed JSON without exposing the raw body', async () => {
     const { app, records } = setup();
+    /** @type {import("./types.js").TestResponse<import("../src/types.js").ErrorResponse>} */
     const response = await request(app)
       .post('/api/validate')
       .set('Content-Type', 'application/json')
@@ -164,6 +172,7 @@ describe('Global error handling', () => {
 
   it('rejects oversized JSON with a safe 413', async () => {
     const { app, records } = setup();
+    /** @type {import("./types.js").TestResponse<import("../src/types.js").ErrorResponse>} */
     const response = await request(app)
       .post('/api/validate')
       .send({ title: 'x'.repeat(103_000) })
@@ -174,6 +183,7 @@ describe('Global error handling', () => {
 
   it('rejects unsupported request encodings', async () => {
     const { app } = setup();
+    /** @type {import("./types.js").TestResponse<import("../src/types.js").ErrorResponse>} */
     const response = await request(app)
       .post('/api/validate')
       .set('Content-Encoding', 'unsupported')
@@ -185,6 +195,7 @@ describe('Global error handling', () => {
   it('handles async exceptions without exposing messages, stacks, or duplicate error logs', async () => {
     const { app, records } = setup();
     app.set('env', 'production');
+    /** @type {import("./types.js").TestResponse<import("../src/types.js").ErrorResponse>} */
     const response = await request(app).get('/api/failure').expect(500);
     expect(response.body.error.code).to.equal('INTERNAL_ERROR');
     expect(response.body.error.requestId).to.equal(
@@ -200,6 +211,7 @@ describe('Global error handling', () => {
 
   it('does not trust arbitrary status codes or inherited error definitions', async () => {
     const { app } = setup();
+    /** @type {import("./types.js").TestResponse<import("../src/types.js").ErrorResponse>} */
     const response = await request(app).get('/api/forged').expect(500);
     expect(response.body.error.code).to.equal('INTERNAL_ERROR');
     expect(new AppError('constructor').code).to.equal('INTERNAL_ERROR');

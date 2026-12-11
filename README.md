@@ -64,21 +64,23 @@ I never place credentials, database connection strings, or session secrets in
 
 ## Commands I use
 
-| My command             | What I run                                                        |
-| ---------------------- | ----------------------------------------------------------------- |
-| `npm run dev`          | I start the client and server with automatic reload.              |
-| `npm run dev:client`   | I start Vite on port 5173.                                        |
-| `npm run dev:server`   | I start Express in watch mode.                                    |
-| `npm start`            | I start the API without watch mode.                               |
-| `npm run build`        | I build the frontend into `client/dist`.                          |
-| `npm run preview`      | I preview the built frontend on port 4173.                        |
-| `npm test`             | I run backend tests.                                              |
-| `npm run lint`         | I check JavaScript and JSX with ESLint.                           |
-| `npm run format:check` | I check formatting without changing files.                        |
-| `npm run format`       | I format project files without touching CodeRabbit configuration. |
-| `npm run check`        | I run lint, formatting, tests, and the frontend build.            |
-| `npm audit`            | I check dependencies for known advisories.                        |
+| My command             | What I run                                                            |
+| ---------------------- | --------------------------------------------------------------------- |
+| `npm run dev`          | I start the client and server with automatic reload.                  |
+| `npm run dev:client`   | I start Vite on port 5173.                                            |
+| `npm run dev:server`   | I start Express in watch mode.                                        |
+| `npm start`            | I start the API without watch mode.                                   |
+| `npm run build`        | I build the frontend into `client/dist`.                              |
+| `npm run preview`      | I preview the built frontend on port 4173.                            |
+| `npm test`             | I run backend tests.                                                  |
+| `npm run lint`         | I check JavaScript and TypeScript with ESLint.                        |
+| `npm run format:check` | I check formatting without changing files.                            |
+| `npm run format`       | I format project files without touching CodeRabbit configuration.     |
+| `npm run check`        | I run lint, formatting, type checking, tests, and the frontend build. |
+| `npm audit`            | I check dependencies for known advisories.                            |
 
+I use TypeScript for the client and checked JSDoc contracts for the backend and tests.
+I run `npm run typecheck` to check both workspaces and the ESLint configuration.
 I run the backend directly as JavaScript. I use Vite preview only to inspect a
 local build, not to serve production traffic. I use the development server for
 API proxy checks; production serving and proxy configuration come with Docker.
@@ -189,7 +191,7 @@ trying to send a second response after headers have been sent.
 
 ```text
 client/src/                       React entry point, screen, and styles
-client/vite.config.js            React build and local API proxy
+client/vite.config.ts            React build and local API proxy
 server/src/app.js                Express factory and middleware ordering
 server/src/server.js             Environment loading and startup
 server/src/config/env.js         Zod environment validation

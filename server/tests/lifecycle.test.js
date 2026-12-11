@@ -3,6 +3,10 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { expect } from 'chai';
 
+/**
+ * @param {import("./types.js").Scenario} scenario
+ * @returns {Promise<import("./types.js").ScenarioResult>}
+ */
 function runScenario(scenario) {
   return new Promise((resolve, reject) => {
     const child = fork(
@@ -16,10 +20,10 @@ function runScenario(scenario) {
       child.kill('SIGKILL');
       reject(new Error('Child shutdown timed out'));
     }, 5000);
-    child.stdout.on('data', (chunk) => {
+    child.stdout?.on('data', (chunk) => {
       output += chunk;
     });
-    child.stderr.on('data', (chunk) => {
+    child.stderr?.on('data', (chunk) => {
       errors += chunk;
     });
     child.once('message', () => child.send(scenario));
@@ -30,7 +34,11 @@ function runScenario(scenario) {
         code,
         output,
         errors,
-        records: output.trim().split('\n').filter(Boolean).map(JSON.parse),
+        records: output
+          .trim()
+          .split('\n')
+          .filter(Boolean)
+          .map((line) => JSON.parse(line)),
       });
     });
   });
@@ -48,10 +56,10 @@ describe('Process lifecycle', function () {
     );
   });
 
-  for (const [scenario, event] of [
+  for (const [scenario, event] of /** @type {const} */ ([
     ['exception', 'uncaught_exception'],
     ['rejection', 'unhandled_rejection'],
-  ]) {
+  ])) {
     it(`logs ${event} once and exits unsuccessfully without leaking its reason`, async () => {
       const result = await runScenario(scenario);
       expect(result.code).to.equal(1);
@@ -61,12 +69,13 @@ describe('Process lifecycle', function () {
         result.records.filter((record) => record.event === event),
       ).to.have.length(1);
       expect(
-        result.records.find((record) => record.event === event).level,
+        result.records.find((record) => record.event === event)?.level,
       ).to.equal(60);
     });
   }
 
   it('logs invalid configuration safely and exits before listening', async () => {
+    /** @type {(Error & { code?: string | number, stdout: string }) | undefined} */
     let failure;
     try {
       await promisify(execFile)(
@@ -77,8 +86,22 @@ describe('Process lifecycle', function () {
         },
       );
     } catch (error) {
-      failure = error;
+      if (
+        !(error instanceof Error) ||
+        !('stdout' in error) ||
+        typeof error.stdout !== 'string'
+      )
+        throw error;
+      failure = Object.assign(error, {
+        stdout: error.stdout,
+        code:
+          'code' in error &&
+          (typeof error.code === 'number' || typeof error.code === 'string')
+            ? error.code
+            : undefined,
+      });
     }
+    if (!failure) throw new Error('Expected startup to fail');
     expect(failure.code).to.equal(1);
     expect(failure.stdout).not.to.include('private-invalid-port');
     expect(JSON.parse(failure.stdout).event).to.equal('configuration_invalid');

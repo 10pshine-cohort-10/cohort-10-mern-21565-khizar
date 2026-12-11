@@ -25,15 +25,18 @@ const definitions = {
   },
 };
 
+/** @typedef {keyof typeof definitions} ErrorCode */
 export class AppError extends Error {
+  /** @param {string} code */
   constructor(code) {
-    const recognized = Object.hasOwn(definitions, code);
-    const definition = recognized
-      ? definitions[code]
-      : definitions.INTERNAL_ERROR;
+    const safeCode = Object.hasOwn(definitions, code)
+      ? /** @type {ErrorCode} */ (code)
+      : 'INTERNAL_ERROR';
+    const definition = definitions[safeCode];
     super(definition.message);
     this.name = 'AppError';
-    this.code = recognized ? code : 'INTERNAL_ERROR';
+    /** @type {ErrorCode} */
+    this.code = safeCode;
     this.status = definition.status;
   }
 }

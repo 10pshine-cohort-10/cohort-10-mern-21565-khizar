@@ -22,7 +22,8 @@
     "lint": "eslint . --max-warnings 0",
     "format": "prettier . --write",
     "format:check": "prettier . --check",
-    "check": "npm run lint && npm run format:check && npm test && npm run build"
+    "check": "npm run lint && npm run format:check && npm run typecheck && npm test && npm run build",
+    "typecheck": "tsc -p tsconfig.json && tsc -p client/tsconfig.json && tsc -p server/tsconfig.json"
   },
   "overrides": {
     "mocha": {
@@ -32,11 +33,20 @@
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
+    "@types/chai": "5.2.3",
+    "@types/express": "5.0.6",
+    "@types/mocha": "10.0.10",
+    "@types/node": "22.20.8",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@types/supertest": "7.2.1",
     "concurrently": "10.1.0",
     "eslint": "10.16.0",
     "eslint-plugin-react-hooks": "7.1.1",
     "eslint-plugin-react-refresh": "0.5.8",
     "globals": "17.15.0",
-    "prettier": "3.10.2"
+    "prettier": "3.10.2",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.75.0"
   }
 }

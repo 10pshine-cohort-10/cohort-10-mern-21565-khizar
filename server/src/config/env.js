@@ -11,6 +11,14 @@ const environmentSchema = z.object({
     .default('info'),
 });
 
+/**
+ * @typedef {Readonly<import("zod").infer<typeof environmentSchema>>} Environment
+ */
+
+/**
+ * @param {Record<string, unknown>} environment
+ * @returns {Environment}
+ */
 export function parseEnvironment(environment) {
   const result = environmentSchema.safeParse(environment);
 

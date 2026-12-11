@@ -1,7 +1,16 @@
 import { randomUUID } from 'node:crypto';
-import pinoHttp from 'pino-http';
+import { pinoHttp } from 'pino-http';
 
+/**
+ * @param {import("pino").Logger} logger
+ * @returns {import("express").RequestHandler}
+ */
 export function requestLogging(logger) {
+  /**
+   * @param {import("express").Request} request
+   * @param {import("express").Response} response
+   * @param {import("../types.js").CompletionRecord} record
+   */
   const completion = (request, response, record) => ({
     ...record,
     route:
@@ -13,7 +22,8 @@ export function requestLogging(logger) {
       : {}),
   });
 
-  return pinoHttp({
+  /** @type {import("pino-http").Options<import("express").Request, import("express").Response>} */
+  const options = {
     logger,
     quietReqLogger: true,
     wrapSerializers: false,
@@ -37,5 +47,6 @@ export function requestLogging(logger) {
     customSuccessObject: completion,
     customErrorObject: (request, response, _error, record) =>
       completion(request, response, record),
-  });
+  };
+  return pinoHttp(options);
 }

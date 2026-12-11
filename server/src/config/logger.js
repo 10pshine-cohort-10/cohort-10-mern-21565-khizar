@@ -1,5 +1,9 @@
 import pino from 'pino';
 
+/**
+ * @param {{ level?: import("pino").LevelWithSilent, destination?: import("pino").DestinationStream }} [options]
+ * @returns {import("pino").Logger}
+ */
 export function createLogger({ level = 'info', destination } = {}) {
   return pino(
     {
