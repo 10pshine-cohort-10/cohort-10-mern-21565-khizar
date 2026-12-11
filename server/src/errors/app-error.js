@@ -1,0 +1,50 @@
+const definitions = {
+  CONFLICT: {
+    status: 409,
+    message: 'I cannot save a record with values already in use.',
+  },
+  DATABASE_UNAVAILABLE: {
+    status: 503,
+    message: 'I cannot reach the database right now.',
+  },
+  NOT_FOUND: {
+    status: 404,
+    message: 'I could not find the requested resource.',
+  },
+  VALIDATION_ERROR: {
+    status: 400,
+    message: 'I need valid values before I can continue.',
+  },
+  INVALID_JSON: {
+    status: 400,
+    message: 'I could not read the request as valid JSON.',
+  },
+  PAYLOAD_TOO_LARGE: {
+    status: 413,
+    message: 'I cannot accept a request this large.',
+  },
+  UNSUPPORTED_ENCODING: {
+    status: 415,
+    message: 'I cannot read this request encoding.',
+  },
+  INTERNAL_ERROR: {
+    status: 500,
+    message: 'I could not complete the request. I can try again later.',
+  },
+};
+
+/** @typedef {keyof typeof definitions} ErrorCode */
+export class AppError extends Error {
+  /** @param {string} code */
+  constructor(code) {
+    const safeCode = Object.hasOwn(definitions, code)
+      ? /** @type {ErrorCode} */ (code)
+      : 'INTERNAL_ERROR';
+    const definition = definitions[safeCode];
+    super(definition.message);
+    this.name = 'AppError';
+    /** @type {ErrorCode} */
+    this.code = safeCode;
+    this.status = definition.status;
+  }
+}
