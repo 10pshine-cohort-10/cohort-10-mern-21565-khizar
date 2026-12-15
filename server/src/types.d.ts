@@ -1,6 +1,12 @@
 import type { ErrorCode } from './errors/app-error.js';
 import 'pino-http';
 
+declare module 'express-session' {
+  interface SessionData {
+    userId?: string;
+  }
+}
+
 declare global {
   namespace Express {
     interface Locals {

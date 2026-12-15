@@ -31,6 +31,7 @@ export function runServer(
           NODE_ENV: 'test',
           HOST: '127.0.0.1',
           PORT: String(port),
+          SESSION_SECRET: 's'.repeat(32),
           MONGODB_URI: uri,
           LOG_LEVEL: 'info',
         },

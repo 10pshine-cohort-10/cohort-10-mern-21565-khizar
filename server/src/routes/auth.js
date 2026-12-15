@@ -1,0 +1,54 @@
+import { Router } from 'express';
+import session from 'express-session';
+import MongoStore from 'connect-mongo';
+import { createUserRepository } from '../repositories/users.js';
+import { createAuthService } from '../services/auth.js';
+import { authController } from '../controllers/auth.js';
+import { requireUser } from '../middleware/auth.js';
+
+/**
+ * @param {ReturnType<typeof import('../config/database.js').createDatabase>} database
+ * @param {Pick<import('../config/env.js').Environment, 'NODE_ENV'|'SESSION_SECRET'>} config
+ */
+export async function createAuthRouter(database, config) {
+  const { connection, models } = database;
+  await connection
+    .collection('sessions')
+    .createIndex({ expires: 1 }, { expireAfterSeconds: 0 });
+  const store = MongoStore.create({
+    client: connection.getClient(),
+    dbName: connection.name,
+    autoRemove: 'disabled',
+  });
+  const name = 'notes.sid';
+  const cookie = /** @type {const} */ ({
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: config.NODE_ENV === 'production',
+    path: '/api',
+  });
+  const auth = await createAuthService(createUserRepository(models.User));
+  const controller = authController(auth, name, cookie);
+  const router = Router();
+  router.use(
+    '/auth',
+    (_req, res, next) => {
+      res.set('Cache-Control', 'no-store');
+      next();
+    },
+    session({
+      name,
+      secret: config.SESSION_SECRET,
+      store,
+      saveUninitialized: false,
+      resave: false,
+      rolling: true,
+      cookie: { ...cookie, maxAge: 24 * 60 * 60 * 1000 },
+    }),
+  );
+  router.post('/auth/register', controller.register);
+  router.post('/auth/login', controller.login);
+  router.get('/auth/me', requireUser(auth), controller.me);
+  router.post('/auth/logout', controller.logout);
+  return router;
+}

@@ -85,6 +85,7 @@ describe('Process lifecycle', function () {
           env: {
             ...process.env,
             PORT: 'private-invalid-port',
+            SESSION_SECRET: 's'.repeat(32),
             MONGODB_URI: 'mongodb://127.0.0.1:27017/notes_test',
           },
         },

@@ -1,4 +1,9 @@
 const definitions = {
+  INVALID_CREDENTIALS: {
+    status: 401,
+    message: 'I could not sign in with that email and password.',
+  },
+  UNAUTHENTICATED: { status: 401, message: 'I need to sign in to continue.' },
   CONFLICT: {
     status: 409,
     message: 'I cannot save a record with values already in use.',
