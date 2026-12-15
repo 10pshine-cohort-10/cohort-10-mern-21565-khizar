@@ -1,0 +1,12 @@
+node_modules/
+dist/
+coverage/
+package-lock.json
+docs/
+.env
+.env.*
+.coderabbit.yaml
+coderabbit.yaml
+.agents/
+.codex/
+.aws/

@@ -1,0 +1,25 @@
+import type { ErrorCode } from './errors/app-error.js';
+import 'pino-http';
+
+declare global {
+  namespace Express {
+    interface Locals {
+      errorCode?: ErrorCode;
+    }
+  }
+}
+
+export interface ErrorResponse {
+  error: {
+    code: ErrorCode;
+    message: string;
+    requestId: import('pino-http').ReqId;
+    fields?: { field: string; message: string }[];
+  };
+}
+
+export interface CompletionRecord {
+  res: import('express').Response;
+  responseTime: number;
+  err?: Error;
+}

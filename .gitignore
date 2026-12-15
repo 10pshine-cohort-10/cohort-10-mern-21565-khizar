@@ -1,0 +1,23 @@
+# Local project planning documents
+/docs/
+
+# Dependencies and generated files
+node_modules/
+dist/
+coverage/
+.nyc_output/
+*.log
+
+# Local configuration (only placeholder examples are tracked)
+.env
+.env.*
+!.env.example
+
+# Editor, OS, and local agent files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+.agents/
+.codex/
+.aws/
