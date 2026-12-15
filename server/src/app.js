@@ -1,13 +1,18 @@
 import express from 'express';
+import { AppError } from './errors/app-error.js';
 import { createLogger } from './config/logger.js';
 import { requestLogging } from './middleware/request-logging.js';
 import { errorHandler, notFound } from './middleware/error-handler.js';
 
 /**
- * @param {{ logger?: import("pino").Logger, routes?: import("express").Router }} [options]
+ * @param {{ logger?: import("pino").Logger, routes?: import("express").Router, isReady?: () => Promise<boolean> }} [options]
  * @returns {import("express").Express}
  */
-export function createApp({ logger = createLogger(), routes } = {}) {
+export function createApp({
+  logger = createLogger(),
+  routes,
+  isReady = async () => false,
+} = {}) {
   const app = express();
   app.disable('x-powered-by');
   app.use(requestLogging(logger));
@@ -18,6 +23,11 @@ export function createApp({ logger = createLogger(), routes } = {}) {
       .set('Cache-Control', 'no-store')
       .status(200)
       .json({ status: 'ok' });
+  });
+
+  app.get('/api/ready', async (_request, response) => {
+    if (!(await isReady())) throw new AppError('DATABASE_UNAVAILABLE');
+    response.set('Cache-Control', 'no-store').json({ status: 'ready' });
   });
 
   if (routes) app.use('/api', routes);

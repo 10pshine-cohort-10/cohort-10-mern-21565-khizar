@@ -1,13 +1,13 @@
 /**
- * @param {import("node:http").Server} server
- * @param {import("pino").Logger} logger
- * @returns {void}
+ * @param {import('node:http').Server} server
+ * @param {import('pino').Logger} logger
+ * @param {() => Promise<void>} [cleanup]
  */
-export function manageLifecycle(server, logger) {
+export function manageLifecycle(server, logger, cleanup = async () => {}) {
   let shuttingDown = false;
 
   /**
-   * @param {"SIGINT" | "SIGTERM" | "uncaught_exception" | "unhandled_rejection"} reason
+   * @param {'SIGINT' | 'SIGTERM' | 'uncaught_exception' | 'unhandled_rejection' | 'startup_failed'} reason
    * @param {number} [exitCode]
    */
   function shutdown(reason, exitCode = 0) {
@@ -28,16 +28,29 @@ export function manageLifecycle(server, logger) {
       process.exit(1);
     }, 10_000);
 
-    server.close((error) => {
-      clearTimeout(deadline);
-      if (error) {
+    server.close(async (error) => {
+      if (
+        error &&
+        !('code' in error && error.code === 'ERR_SERVER_NOT_RUNNING')
+      ) {
         logger.error(
           { event: 'shutdown_failed' },
           'I could not close the HTTP server cleanly.',
         );
         process.exitCode = 1;
       }
-      if (exitCode !== 0 || process.exitCode) process.exit(1);
+      try {
+        await cleanup();
+      } catch {
+        logger.error(
+          { event: 'cleanup_failed' },
+          'I could not close the database cleanly.',
+        );
+        process.exitCode = 1;
+      } finally {
+        clearTimeout(deadline);
+      }
+      if (process.exitCode) process.exit(1);
     });
   }
 
@@ -57,4 +70,5 @@ export function manageLifecycle(server, logger) {
     );
     shutdown('unhandled_rejection', 1);
   });
+  return { shutdown, isShuttingDown: () => shuttingDown };
 }
