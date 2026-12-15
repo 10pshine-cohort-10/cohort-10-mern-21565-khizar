@@ -5,10 +5,14 @@ import { AppError } from '../errors/app-error.js';
  */
 export function requireUser(auth) {
   return async (req, res, next) => {
-    const id = req.session?.userId;
-    const user = id && (await auth.findUser(id));
-    if (!user) throw new AppError('UNAUTHENTICATED');
-    res.locals.user = user;
-    next();
+    try {
+      const id = req.session?.userId;
+      const user = id && (await auth.findUser(id));
+      if (!user) throw new AppError('UNAUTHENTICATED');
+      res.locals.user = user;
+      next();
+    } catch (error) {
+      next(error);
+    }
   };
 }

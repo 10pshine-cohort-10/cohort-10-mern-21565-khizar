@@ -251,7 +251,12 @@ calls. I check that signing in again invalidates the old cookie, that a restart
 preserves the new session, and that logout makes `/me` return 401.
 
 I use a signed HttpOnly `notes.sid` cookie scoped to `/api` with SameSite=Lax.
-I require HTTPS for the Secure cookie in production. Sessions expire after
+In production I set `TRUSTED_PROXY_IP` to the exact IPv4 or IPv6 address of
+the reverse proxy that connects directly to the API. I configure that proxy to
+terminate HTTPS, overwrite `X-Forwarded-Proto` with the actual client protocol,
+and restrict direct API access to the proxy. I leave this variable unset in local
+development. Production startup requires the proxy address. Auth requests that
+Express cannot verify as HTTPS return 403, and production cookies remain Secure. Sessions expire after
 24 hours of inactivity on auth routes. I store the user ID and cookie metadata
 in MongoDB's `sessions` collection with an expiry index on `expires`. I check
 expiry on lookup even if MongoDB has not yet removed the document.

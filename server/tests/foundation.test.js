@@ -49,6 +49,7 @@ describe('Environment configuration', () => {
   it('reads explicit settings and excludes unrelated environment values', () => {
     const config = parseEnvironment({
       NODE_ENV: 'production',
+      TRUSTED_PROXY_IP: '127.0.0.1',
       HOST: '0.0.0.0',
       PORT: '8080',
       UNRELATED_SECRET: 'never-return-this',
@@ -58,6 +59,7 @@ describe('Environment configuration', () => {
       SESSION_SECRET: 's'.repeat(32),
       MONGODB_URI: 'mongodb://127.0.0.1:27017/notes_test',
       NODE_ENV: 'production',
+      TRUSTED_PROXY_IP: '127.0.0.1',
       HOST: '0.0.0.0',
       PORT: 8080,
       LOG_LEVEL: 'info',
@@ -96,6 +98,14 @@ describe('Environment configuration', () => {
       expect(() => parseEnvironment({ SESSION_SECRET })).to.throw(
         /^I cannot start with invalid environment settings: SESSION_SECRET$/,
       );
+    }
+  });
+
+  it('requires a single proxy address in production', () => {
+    for (const TRUSTED_PROXY_IP of [undefined, 'true', '0.0.0.0/0', '1']) {
+      expect(() =>
+        parseEnvironment({ NODE_ENV: 'production', TRUSTED_PROXY_IP }),
+      ).to.throw('TRUSTED_PROXY_IP');
     }
   });
 

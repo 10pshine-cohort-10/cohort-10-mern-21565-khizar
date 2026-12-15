@@ -7,9 +7,18 @@ declare module 'express-session' {
   }
 }
 
+export type PublicUser = Awaited<
+  ReturnType<
+    ReturnType<
+      typeof import('./repositories/users.js').createUserRepository
+    >['create']
+  >
+>;
+
 declare global {
   namespace Express {
     interface Locals {
+      user?: PublicUser;
       errorCode?: ErrorCode;
     }
   }

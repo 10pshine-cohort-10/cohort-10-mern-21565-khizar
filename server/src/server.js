@@ -44,8 +44,9 @@ try {
   const app = createApp({
     logger,
     routes,
-    isReady: async () =>
-      !lifecycle.isShuttingDown() && (await database.isReady()),
+    trustedProxyIp: config.TRUSTED_PROXY_IP,
+    isReady: () =>
+      lifecycle.isShuttingDown() ? Promise.resolve(false) : database.isReady(),
   });
   server.on('request', app);
   if (!lifecycle.isShuttingDown()) {
