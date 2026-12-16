@@ -283,17 +283,31 @@ send the matching session cookie with each request. I fetch a fresh token
 after login regenerates the session and after logout before signing in again.
 
 ```js
+/**
+ * @param {string} email
+ * @param {string} password
+ * @returns {Promise<Response>}
+ */
 async function signIn(email, password) {
-  const options = { credentials: 'include' };
-  const response = await fetch('/api/auth/csrf', options);
-  if (!response.ok) throw new Error('I could not get a security token.');
-  const { csrfToken } = await response.json();
-  return fetch('/api/auth/login', {
-    ...options,
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken },
-    body: JSON.stringify({ email, password }),
-  });
+  try {
+    const options = { credentials: 'include' };
+    const response = await fetch('/api/auth/csrf', options);
+    if (!response.ok) throw new Error('I could not get a security token.');
+    const { csrfToken } = await response.json();
+    return await fetch('/api/auth/login', {
+      ...options,
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRF-Token': csrfToken,
+      },
+      body: JSON.stringify({ email, password }),
+    });
+  } catch (error) {
+    throw new Error('I could not complete the sign-in request.', {
+      cause: error,
+    });
+  }
 }
 ```
 

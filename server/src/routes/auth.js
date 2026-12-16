@@ -1,8 +1,7 @@
 import { AppError } from '../errors/app-error.js';
 import {
   attemptLimit,
-  issueToken,
-  protectWrites,
+  createCsrfProtection,
   validateAuth,
   validateNote,
 } from '../middleware/security.js';
@@ -45,6 +44,9 @@ export async function createAuthRouter(database, config) {
       res.set('Cache-Control', 'no-store');
       next();
     });
+    const { protectWrites, issueToken } = createCsrfProtection(
+      config.SESSION_SECRET,
+    );
     const attempts = attemptLimit(20);
     router.post(['/auth/register', '/auth/login'], attempts);
     router.get('/auth/csrf', attemptLimit(60));

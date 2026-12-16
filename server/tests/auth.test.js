@@ -350,6 +350,59 @@ describe('Authentication API', function () {
     }
   });
 
+  it('serves the same token to parallel callers without rewriting the login session', async () => {
+    try {
+      await register();
+      const cookie = await login();
+      const write = mock.method(MongoStore.prototype, 'set');
+      try {
+        const [first, second] = await Promise.all([csrf(cookie), csrf(cookie)]);
+        expect(first).to.deep.equal(second);
+        expect(first['X-CSRF-Token']).not.to.equal(headers['X-CSRF-Token']);
+        expect(write.mock.callCount()).to.equal(0);
+        await request(app).post('/api/auth/logout').set(first).expect(204);
+      } finally {
+        write.mock.restore();
+      }
+    } catch (error) {
+      throw testFailure('Concurrent token requests failed', error);
+    }
+  });
+
+  it('keeps logout effective when a token request resumes with a stale session', async () => {
+    try {
+      await register();
+      const cookie = await login();
+      const original = MongoStore.prototype.get;
+      /** @type {() => void} */
+      let resume = () => {};
+      const loaded = new Promise((resolve) => {
+        /** @type {typeof original} @this {MongoStore} */
+        const pause = function (id, callback) {
+          original.call(this, id, (error, data) => {
+            resume = () => callback(error, data);
+            resolve(undefined);
+          });
+        };
+        mock.method(MongoStore.prototype, 'get', pause, { times: 1 });
+      });
+      const pending = csrf(cookie);
+      try {
+        await Promise.race([loaded, pending]);
+        await request(app)
+          .post('/api/auth/logout')
+          .set(await csrf(cookie))
+          .expect(204);
+      } finally {
+        resume();
+        await pending;
+      }
+      await request(app).get('/api/auth/me').set('Cookie', cookie).expect(401);
+    } catch (error) {
+      throw testFailure('Logout race regression failed', error);
+    }
+  });
+
   it('blocks missing, invalid, cross-session and pre-login tokens', async () => {
     try {
       const other = await csrf();
