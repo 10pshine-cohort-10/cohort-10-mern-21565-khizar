@@ -19,6 +19,12 @@ declare global {
   namespace Express {
     interface Locals {
       user?: PublicUser;
+      noteRequest?: {
+        ownerId: string;
+        id?: string;
+        query: { page?: number; pageSize?: number };
+        input: { title?: string; contentHtml?: string };
+      };
       errorCode?: ErrorCode;
     }
   }
