@@ -79,6 +79,12 @@ describe('Authentication API', function () {
   before(async () => {
     try {
       fixture = await setupDatabase();
+    } catch (error) {
+      throw testFailure('Database setup failed', error);
+    }
+  });
+  beforeEach(async () => {
+    try {
       app = createApp({
         logger,
         routes: await createAuthRouter(fixture.database, config),
@@ -98,14 +104,45 @@ describe('Authentication API', function () {
     }
   });
 
+  /** @param {import('express').Express} [target] */
+  async function csrf(cookie = '', target = app, secure = false) {
+    try {
+      const response = await request(target)
+        .get('/api/auth/csrf')
+        .set('Cookie', cookie)
+        .set('X-Forwarded-Proto', secure ? 'https' : 'http')
+        .expect('Cache-Control', 'no-store')
+        .expect(200);
+      const token = String(response.body.csrfToken);
+      expect(token).to.match(/^[a-f0-9]+$/);
+      return {
+        Cookie: String(response.headers['set-cookie'][0]).split(';')[0],
+        'X-CSRF-Token': token,
+      };
+    } catch (error) {
+      throw testFailure('CSRF setup failed', error);
+    }
+  }
+  /** @type {Awaited<ReturnType<typeof csrf>>} */
+  let headers;
+  beforeEach(() =>
+    csrf().then((value) => {
+      headers = value;
+    }),
+  );
+
   function register() {
-    return request(app).post('/api/auth/register').send(account).expect(201);
+    return request(app)
+      .post('/api/auth/register')
+      .set(headers)
+      .send(account)
+      .expect(201);
   }
   async function login(cookie = '') {
     try {
       const result = await request(app)
         .post('/api/auth/login')
-        .set('Cookie', cookie)
+        .set(cookie ? await csrf(cookie) : headers)
         .send(credentials)
         .expect(200);
       expect(result.body.user).not.to.have.property('passwordHash');
@@ -123,7 +160,7 @@ describe('Authentication API', function () {
   it('registers without signing in and stores only a hash', async () => {
     try {
       const result = await register();
-      expect(result.headers).not.to.have.property('set-cookie');
+      expect(result.headers['set-cookie'][0]).to.include(headers.Cookie);
       expect(result.body.user).to.have.keys(
         'id',
         'displayName',
@@ -136,9 +173,13 @@ describe('Authentication API', function () {
       expect(user?.passwordHash).to.match(/^\$argon2id\$/);
       await request(app)
         .post('/api/auth/register')
+        .set(headers)
         .send({ ...account, email: ' PRIVATE@EXAMPLE.COM ' })
         .expect(409);
-      await request(app).get('/api/auth/me').expect(401);
+      await request(app)
+        .get('/api/auth/me')
+        .set('Cookie', headers.Cookie)
+        .expect(401);
     } catch (error) {
       throw testFailure('Registration failed', error);
     }
@@ -154,6 +195,7 @@ describe('Authentication API', function () {
       ]) {
         await request(app)
           .post('/api/auth/register')
+          .set(headers)
           .send({ ...account, ...invalid })
           .expect(400);
       }
@@ -164,10 +206,11 @@ describe('Authentication API', function () {
       ]) {
         const result = await request(app)
           .post('/api/auth/login')
+          .set(headers)
           .send(input)
           .expect(401);
         expect(result.body.error.code).to.equal('INVALID_CREDENTIALS');
-        expect(result.headers).not.to.have.property('set-cookie');
+        expect(result.headers['set-cookie'][0]).to.include(headers.Cookie);
       }
       expect(logs)
         .to.include('login_rejected')
@@ -200,7 +243,7 @@ describe('Authentication API', function () {
           .expect(200, registered.body);
         const result = await request(restarted)
           .post('/api/auth/logout')
-          .set('Cookie', cookie)
+          .set(await csrf(cookie, restarted))
           .expect(204);
         expect(result.headers['set-cookie'][0]).to.include('notes.sid=;');
       } finally {
@@ -258,6 +301,7 @@ describe('Authentication API', function () {
         .expect(403);
       const result = await request(trusted)
         .post('/api/auth/login')
+        .set(await csrf('', trusted, true))
         .set('X-Forwarded-Proto', 'https')
         .send(credentials)
         .expect(200);
@@ -287,6 +331,7 @@ describe('Authentication API', function () {
       try {
         const response = await request(app)
           .post('/api/auth/login')
+          .set(headers)
           .send(credentials)
           .expect(500);
         expect(response.headers).not.to.have.property('set-cookie');
@@ -305,6 +350,108 @@ describe('Authentication API', function () {
     }
   });
 
+  it('blocks missing, invalid, cross-session and pre-login tokens', async () => {
+    try {
+      const other = await csrf();
+      for (const invalid of [
+        { Cookie: headers.Cookie },
+        { ...headers, 'X-CSRF-Token': 'invalid' },
+        { ...headers, Cookie: other.Cookie },
+      ]) {
+        const response = await request(app)
+          .post('/api/auth/register')
+          .set(invalid)
+          .send(account)
+          .expect(403);
+        expect(response.body.error.code).to.equal('INVALID_CSRF');
+        expect(response.body.error.requestId).to.equal(
+          response.headers['x-request-id'],
+        );
+      }
+      await register();
+      const cookie = await login();
+      await request(app)
+        .post('/api/auth/logout')
+        .set({ ...headers, Cookie: cookie })
+        .expect(403);
+      await request(app).get('/api/auth/me').set('Cookie', cookie).expect(200);
+      expect(logs).not.to.include(headers['X-CSRF-Token']);
+    } catch (error) {
+      throw testFailure('CSRF checks failed', error);
+    }
+  });
+
+  it('validates protected inputs and takes the owner from the session', async () => {
+    try {
+      await request(app).get('/api/notes').expect(401);
+      await request(app).get('/api/auth/me?userId=other').expect(400);
+      await request(app)
+        .post('/api/auth/logout')
+        .set(headers)
+        .send({ userId: 'other' })
+        .expect(400);
+      const registered = await register();
+      const cookie = await login();
+      const valid = await csrf(cookie);
+      const routes = await createAuthRouter(fixture.database, config);
+      routes.get('/notes', (_req, res) => res.json(res.locals.noteRequest));
+      const protectedApp = createApp({ logger, routes });
+      for (const path of [
+        '/api/notes/invalid',
+        '/api/notes?pageSize=101',
+        '/api/notes?ownerId=other',
+        '/api/notes?page=1&page=2',
+      ]) {
+        await request(protectedApp).get(path).set('Cookie', cookie).expect(400);
+      }
+      await request(protectedApp)
+        .post('/api/notes')
+        .set(valid)
+        .send({ ownerId: 'other', title: 'test' })
+        .expect(400);
+      await request(protectedApp)
+        .patch('/api/notes/' + registered.body.user.id)
+        .set(valid)
+        .send({ $set: { title: 'bad' } })
+        .expect(400);
+      await request(protectedApp)
+        .get('/api/notes?page=2')
+        .set('Cookie', cookie)
+        .expect(200, {
+          ownerId: registered.body.user.id,
+          query: { page: 2, pageSize: 20 },
+          input: {},
+        });
+    } catch (error) {
+      throw testFailure('Note policy failed', error);
+    }
+  });
+
+  it('limits login and registration together and reports retry time', async () => {
+    try {
+      const limited = createApp({
+        logger,
+        routes: await createAuthRouter(fixture.database, config),
+      });
+      for (let i = 0; i < 20; i++)
+        await request(limited)
+          .post('/api/auth/login')
+          .set(headers)
+          .send({})
+          .expect(400);
+      const result = await request(limited)
+        .post('/api/auth/register')
+        .set(headers)
+        .send(account)
+        .expect('Retry-After', /^\d+$/)
+        .expect(429);
+      expect(result.body.error.code).to.equal('RATE_LIMITED');
+      await request(limited).get('/api/health').expect(200);
+    } catch (error) {
+      throw testFailure('Rate limiting failed', error);
+    }
+  });
+
   it('denies expired sessions before TTL cleanup and denies removed accounts', async () => {
     try {
       await register();
@@ -313,6 +460,7 @@ describe('Authentication API', function () {
         .collection('sessions')
         .updateMany({}, { $set: { expires: new Date(0) } });
       await request(app).get('/api/auth/me').set('Cookie', cookie).expect(401);
+      headers = await csrf();
       const fresh = await login();
       await fixture.database.models.User.deleteMany({});
       await request(app).get('/api/auth/me').set('Cookie', fresh).expect(401);

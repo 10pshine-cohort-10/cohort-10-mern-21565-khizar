@@ -44,6 +44,7 @@ try {
   const app = createApp({
     logger,
     routes,
+    clientOrigin: config.CLIENT_ORIGIN,
     trustedProxyIp: config.TRUSTED_PROXY_IP,
     isReady: () =>
       lifecycle.isShuttingDown() ? Promise.resolve(false) : database.isReady(),

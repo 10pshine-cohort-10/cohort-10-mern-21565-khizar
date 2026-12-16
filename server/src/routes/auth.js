@@ -1,4 +1,11 @@
 import { AppError } from '../errors/app-error.js';
+import {
+  attemptLimit,
+  issueToken,
+  protectWrites,
+  validateAuth,
+  validateNote,
+} from '../middleware/security.js';
 import { Router } from 'express';
 import session from 'express-session';
 import MongoStore from 'connect-mongo';
@@ -32,14 +39,18 @@ export async function createAuthRouter(database, config) {
     const auth = await createAuthService(createUserRepository(models.User));
     const controller = authController(auth, name, cookie);
     const router = Router();
+    router.use(['/auth', '/notes'], (req, res, next) => {
+      if (cookie.secure && !req.secure)
+        return next(new AppError('HTTPS_REQUIRED'));
+      res.set('Cache-Control', 'no-store');
+      next();
+    });
+    const attempts = attemptLimit(20);
+    router.post(['/auth/register', '/auth/login'], attempts);
+    router.get('/auth/csrf', attemptLimit(60));
+    router.use('/auth', validateAuth);
     router.use(
-      '/auth',
-      (req, res, next) => {
-        if (cookie.secure && !req.secure)
-          return next(new AppError('HTTPS_REQUIRED'));
-        res.set('Cache-Control', 'no-store');
-        next();
-      },
+      ['/auth', '/notes'],
       session({
         name,
         secret: config.SESSION_SECRET,
@@ -49,7 +60,11 @@ export async function createAuthRouter(database, config) {
         rolling: true,
         cookie: { ...cookie, maxAge: 24 * 60 * 60 * 1000 },
       }),
+      protectWrites,
     );
+    router.get('/auth/csrf', issueToken);
+    router.use('/notes', requireUser(auth));
+    router.all(['/notes', '/notes/:id'], validateNote);
     router.post('/auth/register', controller.register);
     router.post('/auth/login', controller.login);
     router.get('/auth/me', requireUser(auth), controller.me);
