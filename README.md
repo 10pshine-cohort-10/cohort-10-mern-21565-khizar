@@ -4,8 +4,8 @@ I am building this MERN assignment for Cohort 10 using React, Express, Node.js,
 MongoDB, and established libraries. I have combined the project foundation and
 logging/error-handling work into one submission on `chore/project-foundation`.
 I have added MongoDB persistence and owner-scoped repositories in module 3 on
-`feat/database-models`. I will add authentication and note HTTP endpoints in
-their following modules.
+`feat/database-models`. I added the authentication API in module 4 on
+`feat/auth-api`. I will add note HTTP endpoints in module 6.
 
 ## What I have implemented
 
@@ -38,6 +38,8 @@ I run these commands from the repository root on my first setup:
 npm ci
 cp server/.env.example server/.env
 cp client/.env.example client/.env
+# On first setup only, I fill the blank secret in the copied template.
+node --input-type=module -e "import fs from 'node:fs'; import {randomBytes} from 'node:crypto'; const file='server/.env'; fs.writeFileSync(file,fs.readFileSync(file,'utf8').replace(/^SESSION_SECRET=$/m,'SESSION_SECRET='+randomBytes(32).toString('hex')))"
 # I start my local MongoDB service or set MONGODB_URI in server/.env first.
 npm run dev
 ```
@@ -223,6 +225,44 @@ I keep planning documents in ignored `docs/` and reviewer instructions here.
 I preserve `.coderabbit.yaml` unchanged and exclude it from formatting. I keep
 code comments limited to useful configuration or implementation context.
 
+## How I use the module 4 authentication API
+
+I set `SESSION_SECRET` in `server/.env` to a private random value generated with
+`openssl rand -hex 32`. Startup requires at least 32 characters. I keep the same
+secret and MongoDB database across restarts so signed cookies remain valid.
+I use a separate secret for each environment. For Docker-hosted MongoDB, I set
+`MONGODB_URI` to the host and port published by my container.
+
+| Request                   | What I send                                  | What I receive                                                      |
+| ------------------------- | -------------------------------------------- | ------------------------------------------------------------------- |
+| POST `/api/auth/register` | JSON with `displayName`, `email`, `password` | 201 and `{ user }`. I sign in separately.                           |
+| POST `/api/auth/login`    | JSON with `email`, `password`                | 200 and `{ user }` with a fresh session cookie                      |
+| GET `/api/auth/me`        | My session cookie                            | 200 and `{ user }` or 401 for a missing, invalid or expired session |
+| POST `/api/auth/logout`   | My session cookie                            | 204 after session removal and cookie clearing                       |
+
+I use a trimmed display name of 1–100 characters, a normalized email up to 254
+characters and a password of 12–128 characters. I preserve password whitespace
+and store an Argon2id hash. I return only id, displayName, email, createdAt and
+updatedAt in the user object. Invalid input returns 400, duplicate registration
+returns 409, and a wrong password or unknown email returns the same 401 error.
+
+I send requests through the Vite proxy or use the same cookie jar across API
+calls. I check that signing in again invalidates the old cookie, that a restart
+preserves the new session, and that logout makes `/me` return 401.
+
+I use a signed HttpOnly `notes.sid` cookie scoped to `/api` with SameSite=Lax.
+In production I set `TRUSTED_PROXY_IP` to the exact IPv4 or IPv6 address of
+the reverse proxy that connects directly to the API. I configure that proxy to
+terminate HTTPS, overwrite `X-Forwarded-Proto` with the actual client protocol,
+and restrict direct API access to the proxy. I leave this variable unset in local
+development. Production startup requires the proxy address. Auth requests that
+Express cannot verify as HTTPS return 403, and production cookies remain Secure. Sessions expire after
+24 hours of inactivity on auth routes. I store the user ID and cookie metadata
+in MongoDB's `sessions` collection with an expiry index on `expires`. I check
+expiry on lookup even if MongoDB has not yet removed the document.
+I log authentication events without passwords, email addresses or session IDs.
+I will add CSRF protection, rate limits and origin controls in module 5 before deployment.
+
 ## How I use the module 3 database layer
 
 I set `MONGODB_URI` in `server/.env` before starting the API. For a local MongoDB
@@ -255,9 +295,8 @@ timeout. I record fixed database event messages without raw errors or URIs.
 I use repository factories with the models returned by `createDatabase()`.
 `createUserRepository()` supports `create`, `findById`, and `findByEmail`, and
 returns safe user fields. Only the explicitly named `findCredentialsByEmail`
-method returns a password hash for the future authentication service. I never
-send that result directly to the browser or a logger. Password hashing belongs
-to module 4; this module accepts an already-produced hash from trusted services.
+method returns a password hash for the authentication service. I never
+send that result directly to the browser or a logger. I hash passwords in the authentication service before creating a user.
 
 `createNoteRepository()` supports `create(ownerId, input)`, `list(ownerId, options)`,
 `get(ownerId, id)`, `update(ownerId, id, input)`, and `delete(ownerId, id)`.
@@ -351,8 +390,3 @@ I may push progress during implementation, but I open a PR only after explicit
 approval. After the mentor merges it, I sync the fork's `main`, rebase the
 completed branch onto it, retain that branch, and create the next branch from
 `main`. I keep review fixes on the corresponding submission branch.
-
-For module 3 I explicitly advanced local and fork `main` to the completed foundation
-while its upstream PR awaits the mentor, then branched `feat/database-models` from
-that baseline. Before opening the module 3 PR, I fetch the mentor's merged `main`
-and reconcile its history if the mentor used a squash merge.

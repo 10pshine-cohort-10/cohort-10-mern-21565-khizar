@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 import { createDatabase } from './config/database.js';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
+import { createAuthRouter } from './routes/auth.js';
 import { createApp } from './app.js';
 import { parseEnvironment } from './config/env.js';
 import { createLogger } from './config/logger.js';
@@ -29,12 +30,7 @@ try {
 
 const logger = createLogger({ level: config.LOG_LEVEL });
 const database = createDatabase(logger);
-const app = createApp({
-  logger,
-  isReady: async () =>
-    !lifecycle.isShuttingDown() && (await database.isReady()),
-});
-const server = createServer(app);
+const server = createServer();
 const lifecycle = manageLifecycle(server, logger, () => database.disconnect());
 
 server.on('error', () => {
@@ -44,6 +40,15 @@ server.on('error', () => {
 
 try {
   await database.connect(config.MONGODB_URI);
+  const routes = await createAuthRouter(database, config);
+  const app = createApp({
+    logger,
+    routes,
+    trustedProxyIp: config.TRUSTED_PROXY_IP,
+    isReady: () =>
+      lifecycle.isShuttingDown() ? Promise.resolve(false) : database.isReady(),
+  });
+  server.on('request', app);
   if (!lifecycle.isShuttingDown()) {
     server.listen(config.PORT, config.HOST, () => {
       logger.info(
@@ -54,6 +59,10 @@ try {
   }
 } catch {
   if (!lifecycle.isShuttingDown()) {
+    logger.fatal(
+      { event: 'startup_failed' },
+      'I could not initialize the Notes API.',
+    );
     lifecycle.shutdown('startup_failed', 1);
   }
 }

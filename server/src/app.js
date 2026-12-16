@@ -5,15 +5,17 @@ import { requestLogging } from './middleware/request-logging.js';
 import { errorHandler, notFound } from './middleware/error-handler.js';
 
 /**
- * @param {{ logger?: import("pino").Logger, routes?: import("express").Router, isReady?: () => Promise<boolean> }} [options]
+ * @param {{ trustedProxyIp?: string, logger?: import("pino").Logger, routes?: import("express").Router, isReady?: () => Promise<boolean> }} [options]
  * @returns {import("express").Express}
  */
 export function createApp({
+  trustedProxyIp,
   logger = createLogger(),
   routes,
   isReady = async () => false,
 } = {}) {
   const app = express();
+  if (trustedProxyIp) app.set('trust proxy', trustedProxyIp);
   app.disable('x-powered-by');
   app.use(requestLogging(logger));
   app.use(express.json({ limit: '100kb' }));

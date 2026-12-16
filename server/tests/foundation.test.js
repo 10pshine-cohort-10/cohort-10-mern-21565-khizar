@@ -6,7 +6,11 @@ import { parseEnvironment as parse } from '../src/config/env.js';
 
 /** @param {Record<string, unknown>} values */
 const parseEnvironment = (values) =>
-  parse({ MONGODB_URI: 'mongodb://127.0.0.1:27017/notes_test', ...values });
+  parse({
+    SESSION_SECRET: 's'.repeat(32),
+    MONGODB_URI: 'mongodb://127.0.0.1:27017/notes_test',
+    ...values,
+  });
 
 describe('Application foundation', () => {
   it('serves an uncached health response without framework identification', async () => {
@@ -33,6 +37,7 @@ describe('Application foundation', () => {
 describe('Environment configuration', () => {
   it('provides local defaults without requiring future module secrets', () => {
     expect(parseEnvironment({})).to.deep.equal({
+      SESSION_SECRET: 's'.repeat(32),
       MONGODB_URI: 'mongodb://127.0.0.1:27017/notes_test',
       NODE_ENV: 'development',
       HOST: '127.0.0.1',
@@ -44,14 +49,17 @@ describe('Environment configuration', () => {
   it('reads explicit settings and excludes unrelated environment values', () => {
     const config = parseEnvironment({
       NODE_ENV: 'production',
+      TRUSTED_PROXY_IP: '127.0.0.1',
       HOST: '0.0.0.0',
       PORT: '8080',
       UNRELATED_SECRET: 'never-return-this',
     });
 
     expect(config).to.deep.equal({
+      SESSION_SECRET: 's'.repeat(32),
       MONGODB_URI: 'mongodb://127.0.0.1:27017/notes_test',
       NODE_ENV: 'production',
+      TRUSTED_PROXY_IP: '127.0.0.1',
       HOST: '0.0.0.0',
       PORT: 8080,
       LOG_LEVEL: 'info',
@@ -78,6 +86,26 @@ describe('Environment configuration', () => {
       expect(() => parseEnvironment({ MONGODB_URI: uri })).to.throw(
         /^I cannot start with invalid environment settings: MONGODB_URI$/,
       );
+    }
+  });
+
+  it('requires a session secret without printing it', () => {
+    for (const SESSION_SECRET of [
+      undefined,
+      'short-private-value',
+      ' '.repeat(32),
+    ]) {
+      expect(() => parseEnvironment({ SESSION_SECRET })).to.throw(
+        /^I cannot start with invalid environment settings: SESSION_SECRET$/,
+      );
+    }
+  });
+
+  it('requires a single proxy address in production', () => {
+    for (const TRUSTED_PROXY_IP of [undefined, 'true', '0.0.0.0/0', '1']) {
+      expect(() =>
+        parseEnvironment({ NODE_ENV: 'production', TRUSTED_PROXY_IP }),
+      ).to.throw('TRUSTED_PROXY_IP');
     }
   });
 

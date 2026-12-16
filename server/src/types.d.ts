@@ -1,9 +1,24 @@
 import type { ErrorCode } from './errors/app-error.js';
 import 'pino-http';
 
+declare module 'express-session' {
+  interface SessionData {
+    userId?: string;
+  }
+}
+
+export type PublicUser = Awaited<
+  ReturnType<
+    ReturnType<
+      typeof import('./repositories/users.js').createUserRepository
+    >['create']
+  >
+>;
+
 declare global {
   namespace Express {
     interface Locals {
+      user?: PublicUser;
       errorCode?: ErrorCode;
     }
   }
