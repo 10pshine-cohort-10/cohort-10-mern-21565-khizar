@@ -1,0 +1,281 @@
+import { randomBytes } from 'node:crypto';
+import { Writable } from 'node:stream';
+import { expect } from 'chai';
+import request from 'supertest';
+import { createApp } from '../src/app.js';
+import { createLogger } from '../src/config/logger.js';
+import { createAuthRouter } from '../src/routes/auth.js';
+import { createNoteService } from '../src/services/notes.js';
+import { setupDatabase } from './helpers/database.js';
+
+describe('Note service', () => {
+  it('limits previews by Unicode code point and removes private fields', async () => {
+    try {
+      const text = '😀'.repeat(160);
+      const note = {
+        id: '1',
+        ownerId: '2',
+        title: 'Title',
+        contentHtml: '<p>' + text + 'extra</p>',
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      };
+      const unused = () => {
+        throw new Error('Unexpected repository call');
+      };
+      const service = createNoteService({
+        create: unused,
+        update: unused,
+        get: unused,
+        delete: unused,
+        list: () =>
+          Promise.resolve({
+            items: [note],
+            page: 1,
+            pageSize: 20,
+            hasMore: false,
+          }),
+      });
+      const result = await service.list(note.ownerId, {});
+      expect(result.items[0]).to.deep.equal({
+        id: note.id,
+        title: note.title,
+        preview: text,
+        createdAt: note.createdAt,
+        updatedAt: note.updatedAt,
+      });
+    } catch (error) {
+      throw new Error('Preview check failed', { cause: error });
+    }
+  });
+});
+
+describe('Private notes API', function () {
+  this.timeout(120000);
+  /** @type {Awaited<ReturnType<typeof setupDatabase>>} */
+  let fixture;
+  /** @type {import('express').Express} */
+  let app;
+  /** @typedef {{ Cookie: string, 'X-CSRF-Token': string }} Headers */
+  /** @type {Headers} */
+  let alice;
+  /** @type {Headers} */
+  let bob;
+  let logs = '';
+  const logger = createLogger({
+    destination: new Writable({
+      write(chunk, _encoding, done) {
+        logs += chunk.toString();
+        done();
+      },
+    }),
+  });
+
+  /** @param {string} name @returns {Promise<Headers>} */
+  async function signIn(name) {
+    try {
+      const token = await request(app).get('/api/auth/csrf').expect(200);
+      const headers = {
+        Cookie: String(token.headers['set-cookie'][0]).split(';')[0],
+        'X-CSRF-Token': token.body.csrfToken,
+      };
+      const credentials = {
+        email: name + '@example.com',
+        password: 'test-only-password',
+      };
+      await request(app)
+        .post('/api/auth/register')
+        .set(headers)
+        .send({ ...credentials, displayName: name })
+        .expect(201);
+      const login = await request(app)
+        .post('/api/auth/login')
+        .set(headers)
+        .send(credentials)
+        .expect(200);
+      const Cookie = String(login.headers['set-cookie'][0]).split(';')[0];
+      const fresh = await request(app)
+        .get('/api/auth/csrf')
+        .set('Cookie', Cookie)
+        .expect(200);
+      return { Cookie, 'X-CSRF-Token': fresh.body.csrfToken };
+    } catch (error) {
+      throw new Error('Test sign-in failed', { cause: error });
+    }
+  }
+
+  before(async () => {
+    try {
+      fixture = await setupDatabase();
+      const routes = await createAuthRouter(fixture.database, {
+        NODE_ENV: 'test',
+        SESSION_SECRET: randomBytes(32).toString('hex'),
+      });
+      app = createApp({ logger, routes });
+      alice = await signIn('alice');
+      bob = await signIn('bob');
+    } catch (error) {
+      throw new Error('Note API setup failed', { cause: error });
+    }
+  });
+  beforeEach(() => fixture.database.models.Note.deleteMany({}).exec());
+  after(() => fixture?.cleanup());
+
+  const base = '/api/notes';
+  it('sanitizes stored HTML, preserves formatting and keeps note text out of logs', async () => {
+    try {
+      const title = 'Private meeting';
+      const clean = '<p>Secret &amp; <strong>bold</strong></p><p>link</p>';
+      const dirty =
+        '<p onclick="bad()">Secret &amp; <strong style="color:red">bold</strong></p>' +
+        '<script>bad()</script><style>bad</style><img src=x onerror=bad()><iframe>bad</iframe>' +
+        '<p><a href="javascript:bad()">link</a></p>';
+      const created = await request(app)
+        .post(base)
+        .set(alice)
+        .send({ title: ' ' + title + ' ', contentHtml: dirty })
+        .expect(201);
+      const note = created.body.note;
+      const url = base + '/' + note.id;
+      expect(created.headers.location).to.equal(url);
+      expect(note).to.have.all.keys(
+        'id',
+        'title',
+        'contentHtml',
+        'createdAt',
+        'updatedAt',
+      );
+      expect(note.title).to.equal(title);
+      expect(note.contentHtml).to.equal(clean);
+      const saved = await fixture.database.models.Note.findById(note.id).exec();
+      expect(saved?.contentHtml).to.equal(clean);
+      await request(app)
+        .get(url)
+        .set(alice)
+        .expect('Cache-Control', 'no-store')
+        .expect(200, { note });
+      const list = await request(app).get(base).set(alice).expect(200);
+      expect(list.body.items[0].preview).to.equal('Secret & bold link');
+      expect(list.body.items[0]).not.to.have.property('contentHtml');
+      const changed = await request(app)
+        .patch(url)
+        .set(alice)
+        .send({
+          contentHtml:
+            '<svg><script>bad()</script></svg><em id="bad">Updated</em>',
+        })
+        .expect(200);
+      expect(changed.body.note.contentHtml).to.equal('<em>Updated</em>');
+      expect(changed.body.note.title).to.equal(title);
+      const renamed = await request(app)
+        .patch(url)
+        .set(alice)
+        .send({ title: 'New title' })
+        .expect(200);
+      expect(renamed.body.note.contentHtml).to.equal('<em>Updated</em>');
+      await request(app).get(url).set(alice).expect(200, renamed.body);
+      await request(app).delete(url).set(alice).expect(204);
+      await request(app).get(url).set(alice).expect(404);
+      expect(logs).to.include('note_created').and.include('note_deleted');
+      expect(logs).not.to.include(title);
+      expect(logs).not.to.include('Secret');
+      expect(logs).not.to.include('Updated');
+    } catch (error) {
+      throw new Error('Note lifecycle failed', { cause: error });
+    }
+  });
+
+  it('isolates owners, paginates and hides inaccessible records behind the same 404', async () => {
+    try {
+      for (const title of ['First', 'Second']) {
+        await request(app).post(base).set(alice).send({ title }).expect(201);
+      }
+      const result = await request(app)
+        .post(base)
+        .set(bob)
+        .send({ title: 'Private' })
+        .expect(201);
+      const url = base + '/' + result.body.note.id;
+      expect(result.body.note.contentHtml).to.equal('');
+      for (const page of [1, 2]) {
+        const response = await request(app)
+          .get(base)
+          .query({ page, pageSize: 1 })
+          .set(alice)
+          .expect(200);
+        expect(
+          response.body.items.map(
+            (/** @type {{title:string}} */ item) => item.title,
+          ),
+        ).to.deep.equal([page === 1 ? 'Second' : 'First']);
+        expect(response.body.hasMore).to.equal(page === 1);
+        expect(response.body.page).to.equal(page);
+      }
+      for (const path of [url, base + '/000000000000000000000000']) {
+        for (const call of [
+          request(app).get(path),
+          request(app).patch(path).send({ title: 'Changed' }),
+          request(app).delete(path),
+        ]) {
+          const response = await call.set(alice).expect(404);
+          expect(response.body.error.code).to.equal('NOT_FOUND');
+        }
+      }
+      await request(app).get(url).set(bob).expect(200, result.body);
+    } catch (error) {
+      throw new Error('Owner isolation failed', { cause: error });
+    }
+  });
+
+  it('rejects invalid writes without changing the stored note and supports clearing the body', async () => {
+    try {
+      await request(app)
+        .post(base)
+        .set('Cookie', alice.Cookie)
+        .send({ title: 'Test' })
+        .expect(403);
+      await request(app).get(base).expect(401);
+      const contentHtml = 'a'.repeat(50000);
+      const created = await request(app)
+        .post(base)
+        .set(alice)
+        .send({ title: 'a'.repeat(200), contentHtml })
+        .expect(201);
+      const url = base + '/' + created.body.note.id;
+      for (const input of [
+        { title: ' ' },
+        { title: 'a'.repeat(201) },
+        { contentHtml: contentHtml + 'x' },
+        { contentHtml: null },
+        { ownerId: 'other' },
+      ]) {
+        await request(app)
+          .post(base)
+          .set(alice)
+          .send({ title: 'Test', ...input })
+          .expect(400);
+        await request(app).patch(url).set(alice).send(input).expect(400);
+      }
+      await request(app).patch(url).set(alice).send({}).expect(400);
+      await request(app)
+        .patch(base + '/wrong')
+        .set(alice)
+        .send({ title: 'Test' })
+        .expect(400);
+      await request(app)
+        .delete(url)
+        .set(alice)
+        .send({ ownerId: 'other' })
+        .expect(400);
+      await request(app).get(url).set(alice).expect(200, created.body);
+      const cleared = await request(app)
+        .patch(url)
+        .set(alice)
+        .send({ contentHtml: '' })
+        .expect(200);
+      expect(cleared.body.note.contentHtml).to.equal('');
+    } catch (error) {
+      throw new Error('Note validation failed', { cause: error });
+    }
+  });
+});

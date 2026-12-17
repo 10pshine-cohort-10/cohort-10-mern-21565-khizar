@@ -1,9 +1,11 @@
+import { createNoteRepository } from '../repositories/notes.js';
+import { createNoteService } from '../services/notes.js';
+import { noteController, validateNoteRequest } from '../controllers/notes.js';
 import { AppError } from '../errors/app-error.js';
 import {
   attemptLimit,
   createCsrfProtection,
   validateAuth,
-  validateNote,
 } from '../middleware/security.js';
 import { Router } from 'express';
 import session from 'express-session';
@@ -66,7 +68,20 @@ export async function createAuthRouter(database, config) {
     );
     router.get('/auth/csrf', issueToken);
     router.use('/notes', requireUser(auth));
-    router.all(['/notes', '/notes/:id'], validateNote);
+    const notes = noteController(
+      createNoteService(createNoteRepository(models.Note)),
+    );
+    router
+      .route('/notes')
+      .all(validateNoteRequest)
+      .get(notes.list)
+      .post(notes.create);
+    router
+      .route('/notes/:id')
+      .all(validateNoteRequest)
+      .get(notes.get)
+      .patch(notes.update)
+      .delete(notes.delete);
     router.post('/auth/register', controller.register);
     router.post('/auth/login', controller.login);
     router.get('/auth/me', requireUser(auth), controller.me);

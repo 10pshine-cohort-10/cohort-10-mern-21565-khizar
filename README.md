@@ -5,7 +5,8 @@ MongoDB, and established libraries. I have combined the project foundation and
 logging/error-handling work into one submission on `chore/project-foundation`.
 I have added MongoDB persistence and owner-scoped repositories in module 3 on
 `feat/database-models`. I added the authentication API in module 4 on
-`feat/auth-api`. I will add note HTTP endpoints in module 6.
+`feat/auth-api`. I added API security in module 5 on `feat/api-security` and
+private note endpoints in module 6 on `feat/notes-api`.
 
 ## What I have implemented
 
@@ -321,10 +322,40 @@ including successful requests. Token requests have a separate limit of 60 per
 The counters are local to one server process and reset on restart. A deployment
 with multiple API instances needs a shared rate-limit store.
 
-I reserve `/api/notes` for authenticated users and validate IDs, pagination
-and permitted write fields before future handlers run. The owner comes from
-the verified session. The repository returns the same 404 for absent and
-inaccessible notes. Note CRUD handlers and HTML sanitization follow in module 6.
+## How I use the module 6 notes API
+
+I send my signed-in session cookie on every request. For POST, PATCH and
+DELETE, I also send the `X-CSRF-Token` I fetched after login. I send JSON
+bodies with `Content-Type: application/json`.
+
+| Request                             | Example JSON body                                                           | Success                                           |
+| ----------------------------------- | --------------------------------------------------------------------------- | ------------------------------------------------- |
+| POST `/api/notes`                   | `{"title":"Plan","contentHtml":"<p>Read <strong>chapter one</strong></p>"}` | 201 with `{ note }` and the new URL in `Location` |
+| GET `/api/notes?page=1&pageSize=20` | None                                                                        | 200 with `{ items, page, pageSize, hasMore }`     |
+| GET `/api/notes/:id`                | None                                                                        | 200 with `{ note }`                               |
+| PATCH `/api/notes/:id`              | `{"contentHtml":"<p>Finished</p>"}`                                         | 200 with `{ note }`                               |
+| DELETE `/api/notes/:id`             | None                                                                        | 204 with no body                                  |
+
+I replace `:id` with the 24-digit hexadecimal `note.id` returned by POST.
+A detail response includes `id`, `title`, `contentHtml`, `createdAt` and
+`updatedAt`. List items replace the HTML with a plain-text `preview` of up to
+160 Unicode code points. I render titles and previews as text. The server
+takes ownership from the session and returns 404 `NOT_FOUND` for both
+missing notes and notes owned by someone else. Invalid IDs or inputs return
+400 `VALIDATION_ERROR`.
+
+I require a trimmed title of 1–200 UTF-16 code units. I can omit the body
+on creation or clear it with `{"contentHtml":""}`. I limit content to 50,000
+UTF-16 code units before and after sanitization. The overall 100 KB JSON
+limit still applies. PATCH accepts one or both fields and preserves omitted
+fields. I reject extra fields, including owner IDs.
+
+I use `sanitize-html` before saving and when reading older content. I allow
+`p`, `br`, `strong`, `em`, `s`, `u`, `h2`, `h3`, `ul`, `ol`, `li`, `blockquote`,
+`pre` and `code` with up to 32 levels of nesting. I allow no attributes or
+URL schemes. Links lose their markup, while images, scripts and embedded
+frames are removed. A title-only note remains valid if sanitization removes
+the entire body.
 
 ## How I use the module 3 database layer
 
@@ -363,7 +394,7 @@ send that result directly to the browser or a logger. I hash passwords in the au
 
 `createNoteRepository()` supports `create(ownerId, input)`, `list(ownerId, options)`,
 `get(ownerId, id)`, `update(ownerId, id, input)`, and `delete(ownerId, id)`.
-I require the owner argument for every operation. My future service must take it
+I require the owner argument for every operation. My API takes it
 from the authenticated session. I validate IDs as 24-character hexadecimal
 strings and reject operators, unexpected fields, empty updates, and ownership
 changes. I return `NOT_FOUND` for both missing and inaccessible notes.
@@ -377,9 +408,8 @@ notes are modified between requests.
 I translate duplicate-key errors to `CONFLICT` (409), schema/input errors to
 `VALIDATION_ERROR` (400), and unknown database failures to `INTERNAL_ERROR` (500).
 I keep underlying values and database error messages out of these responses.
-I have not exposed user/note CRUD routes yet. HTML is stored as supplied by trusted
-services here; the server-side sanitization policy and note routes arrive in
-module 6 before browser input can use these repositories.
+I keep HTML sanitization in the notes service. Direct repository calls store
+the supplied HTML, so I route browser writes through that service.
 
 ### My readiness and shutdown checks
 

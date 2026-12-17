@@ -446,34 +446,32 @@ describe('Authentication API', function () {
       const registered = await register();
       const cookie = await login();
       const valid = await csrf(cookie);
-      const routes = await createAuthRouter(fixture.database, config);
-      routes.get('/notes', (_req, res) => res.json(res.locals.noteRequest));
-      const protectedApp = createApp({ logger, routes });
       for (const path of [
         '/api/notes/invalid',
         '/api/notes?pageSize=101',
         '/api/notes?ownerId=other',
         '/api/notes?page=1&page=2',
       ]) {
-        await request(protectedApp).get(path).set('Cookie', cookie).expect(400);
+        await request(app).get(path).set('Cookie', cookie).expect(400);
       }
-      await request(protectedApp)
+      await request(app)
         .post('/api/notes')
         .set(valid)
         .send({ ownerId: 'other', title: 'test' })
         .expect(400);
-      await request(protectedApp)
+      await request(app)
         .patch('/api/notes/' + registered.body.user.id)
         .set(valid)
         .send({ $set: { title: 'bad' } })
         .expect(400);
-      await request(protectedApp)
+      await request(app)
         .get('/api/notes?page=2')
         .set('Cookie', cookie)
         .expect(200, {
-          ownerId: registered.body.user.id,
-          query: { page: 2, pageSize: 20 },
-          input: {},
+          items: [],
+          page: 2,
+          pageSize: 20,
+          hasMore: false,
         });
     } catch (error) {
       throw testFailure('Note policy failed', error);
