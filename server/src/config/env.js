@@ -5,6 +5,19 @@ const environmentSchema = z
     NODE_ENV: z
       .enum(['development', 'test', 'production'])
       .default('development'),
+    CLIENT_ORIGIN: z
+      .string()
+      .refine((value) => {
+        try {
+          const url = new URL(value);
+          return (
+            ['http:', 'https:'].includes(url.protocol) && url.origin === value
+          );
+        } catch {
+          return false;
+        }
+      })
+      .optional(),
     TRUSTED_PROXY_IP: z.union([z.ipv4(), z.ipv6()]).optional(),
     SESSION_SECRET: z.string().trim().min(32),
     MONGODB_URI: z
@@ -20,6 +33,12 @@ const environmentSchema = z
   .refine(
     (env) => env.NODE_ENV !== 'production' || Boolean(env.TRUSTED_PROXY_IP),
     { path: ['TRUSTED_PROXY_IP'] },
+  )
+  .refine(
+    (env) =>
+      env.NODE_ENV !== 'production' ||
+      env.CLIENT_ORIGIN?.startsWith('https://'),
+    { path: ['CLIENT_ORIGIN'] },
   );
 
 /**
