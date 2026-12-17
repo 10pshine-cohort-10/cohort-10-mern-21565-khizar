@@ -17,6 +17,8 @@ export function createLogger({ level = 'info', destination } = {}) {
           'password',
           'passwordHash',
           'token',
+          'csrfToken',
+          '*.csrfToken',
           'accessToken',
           'refreshToken',
           'secret',

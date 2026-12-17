@@ -5,7 +5,8 @@ MongoDB, and established libraries. I have combined the project foundation and
 logging/error-handling work into one submission on `chore/project-foundation`.
 I have added MongoDB persistence and owner-scoped repositories in module 3 on
 `feat/database-models`. I added the authentication API in module 4 on
-`feat/auth-api`. I will add note HTTP endpoints in module 6.
+`feat/auth-api`. I added API security in module 5 on `feat/api-security` and
+private note endpoints in module 6 on `feat/notes-api`.
 
 ## What I have implemented
 
@@ -235,6 +236,7 @@ I use a separate secret for each environment. For Docker-hosted MongoDB, I set
 
 | Request                   | What I send                                  | What I receive                                                      |
 | ------------------------- | -------------------------------------------- | ------------------------------------------------------------------- |
+| GET `/api/auth/csrf`      | Credentials included                         | 200 and `{ csrfToken }` with a session cookie                       |
 | POST `/api/auth/register` | JSON with `displayName`, `email`, `password` | 201 and `{ user }`. I sign in separately.                           |
 | POST `/api/auth/login`    | JSON with `email`, `password`                | 200 and `{ user }` with a fresh session cookie                      |
 | GET `/api/auth/me`        | My session cookie                            | 200 and `{ user }` or 401 for a missing, invalid or expired session |
@@ -257,11 +259,113 @@ terminate HTTPS, overwrite `X-Forwarded-Proto` with the actual client protocol,
 and restrict direct API access to the proxy. I leave this variable unset in local
 development. Production startup requires the proxy address. Auth requests that
 Express cannot verify as HTTPS return 403, and production cookies remain Secure. Sessions expire after
-24 hours of inactivity on auth routes. I store the user ID and cookie metadata
+24 hours of inactivity on auth and notes routes. I store the user ID and cookie metadata
 in MongoDB's `sessions` collection with an expiry index on `expires`. I check
 expiry on lookup even if MongoDB has not yet removed the document.
 I log authentication events without passwords, email addresses or session IDs.
-I will add CSRF protection, rate limits and origin controls in module 5 before deployment.
+
+## How I use the module 5 security controls
+
+I set `CLIENT_ORIGIN` to the exact browser origin, including the scheme and
+non-default port, without a path or trailing slash. Development defaults to
+`http://127.0.0.1:5173`. In production I supply an HTTPS origin and
+`TRUSTED_PROXY_IP`. I configure the proxy to overwrite both forwarded protocol
+and client IP headers. I use same-site hosting so the SameSite=Lax cookie
+works. Helmet sets response headers, and JSON bodies are limited to 100 KB.
+
+I allow credentialed CORS for that one origin. Other supplied origins receive
+403 `ORIGIN_DENIED`. Requests without Origin still need a valid session token
+for writes. I reject unexpected auth query parameters and protected fields.
+
+### How I send a browser request
+
+I fetch a token before registration or login. I keep the token in memory and
+send the matching session cookie with each request. I fetch a fresh token
+after login regenerates the session and after logout before signing in again.
+
+```js
+/**
+ * @param {string} email
+ * @param {string} password
+ * @returns {Promise<Response>}
+ */
+async function signIn(email, password) {
+  try {
+    const options = { credentials: 'include' };
+    const response = await fetch('/api/auth/csrf', options);
+    if (!response.ok) throw new Error('I could not get a security token.');
+    const { csrfToken } = await response.json();
+    return await fetch('/api/auth/login', {
+      ...options,
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRF-Token': csrfToken,
+      },
+      body: JSON.stringify({ email, password }),
+    });
+  } catch (error) {
+    throw new Error('I could not complete the sign-in request.', {
+      cause: error,
+    });
+  }
+}
+```
+
+I use the same header for logout and other state-changing requests. A missing,
+expired or mismatched token returns 403 `INVALID_CSRF`. I fetch a new token and check the
+signed-in account before retrying. I never automatically replay a draft
+under a different account. Logout takes no body or an empty JSON object.
+
+I allow 20 combined registration and login attempts per client IP in 15 minutes,
+including successful requests. I allow 60 anonymous token requests per
+IP per 15 minutes. Each signed-in session has its own 60 requests per 15
+minutes so anonymous traffic cannot use up my token budget for logout. A 429 `RATE_LIMITED` response includes `Retry-After` in seconds.
+The counters are local to one server process and reset on restart. A deployment
+with multiple API instances needs a shared rate-limit store.
+
+## How I use the module 6 notes API
+
+I send my signed-in session cookie on every request. For POST, PATCH and
+DELETE, I also send the `X-CSRF-Token` I fetched after login. I send JSON
+bodies with `Content-Type: application/json`.
+
+When I start a draft, I keep the signed-in `user.id` from login or
+`GET /api/auth/me` with it. On every `POST /api/notes`, including retries,
+I send that original ID as `X-Expected-User-Id`. I never replace it when
+refreshing a CSRF token. A missing or malformed ID returns 400. If another
+account is now signed in, the server returns 409 `ACCOUNT_CHANGED` without
+saving the draft. I stop retrying and return to the original account before
+saving. The server always assigns ownership from the authenticated session.
+
+| Request                             | Example JSON body                                                           | Success                                           |
+| ----------------------------------- | --------------------------------------------------------------------------- | ------------------------------------------------- |
+| POST `/api/notes`                   | `{"title":"Plan","contentHtml":"<p>Read <strong>chapter one</strong></p>"}` | 201 with `{ note }` and the new URL in `Location` |
+| GET `/api/notes?page=1&pageSize=20` | None                                                                        | 200 with `{ items, page, pageSize, hasMore }`     |
+| GET `/api/notes/:id`                | None                                                                        | 200 with `{ note }`                               |
+| PATCH `/api/notes/:id`              | `{"contentHtml":"<p>Finished</p>"}`                                         | 200 with `{ note }`                               |
+| DELETE `/api/notes/:id`             | None                                                                        | 204 with no body                                  |
+
+I replace `:id` with the 24-digit hexadecimal `note.id` returned by POST.
+A detail response includes `id`, `title`, `contentHtml`, `createdAt` and
+`updatedAt`. List items replace the HTML with a plain-text `preview` of up to
+160 Unicode code points. I render titles and previews as text. The server
+takes ownership from the session and returns 404 `NOT_FOUND` for both
+missing notes and notes owned by someone else. Invalid IDs or inputs return
+400 `VALIDATION_ERROR`.
+
+I require a trimmed title of 1–200 UTF-16 code units. I can omit the body
+on creation or clear it with `{"contentHtml":""}`. I limit content to 50,000
+UTF-16 code units before and after sanitization. The overall 100 KB JSON
+limit still applies. PATCH accepts one or both fields and preserves omitted
+fields. I reject extra fields, including owner IDs.
+
+I use `sanitize-html` before saving and when reading older content. I allow
+`p`, `br`, `strong`, `em`, `s`, `u`, `h2`, `h3`, `ul`, `ol`, `li`, `blockquote`,
+`pre` and `code` with up to 32 levels of nesting. I allow no attributes or
+URL schemes. Links lose their markup, while images, scripts and embedded
+frames are removed. A title-only note remains valid if sanitization removes
+the entire body.
 
 ## How I use the module 3 database layer
 
@@ -300,7 +404,7 @@ send that result directly to the browser or a logger. I hash passwords in the au
 
 `createNoteRepository()` supports `create(ownerId, input)`, `list(ownerId, options)`,
 `get(ownerId, id)`, `update(ownerId, id, input)`, and `delete(ownerId, id)`.
-I require the owner argument for every operation. My future service must take it
+I require the owner argument for every operation. My API takes it
 from the authenticated session. I validate IDs as 24-character hexadecimal
 strings and reject operators, unexpected fields, empty updates, and ownership
 changes. I return `NOT_FOUND` for both missing and inaccessible notes.
@@ -314,9 +418,8 @@ notes are modified between requests.
 I translate duplicate-key errors to `CONFLICT` (409), schema/input errors to
 `VALIDATION_ERROR` (400), and unknown database failures to `INTERNAL_ERROR` (500).
 I keep underlying values and database error messages out of these responses.
-I have not exposed user/note CRUD routes yet. HTML is stored as supplied by trusted
-services here; the server-side sanitization policy and note routes arrive in
-module 6 before browser input can use these repositories.
+I keep HTML sanitization in the notes service. Direct repository calls store
+the supplied HTML, so I route browser writes through that service.
 
 ### My readiness and shutdown checks
 
