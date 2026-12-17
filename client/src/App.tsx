@@ -1,12 +1,164 @@
-export default function App() {
+import { lazy, Suspense, useEffect, useRef } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Navigate, Route, Routes } from 'react-router';
+import { Alert, Button, CircularProgress } from '@mui/material';
+import { currentUser, feedback, type User } from './api';
+import Workspace from './Workspace';
+
+const AuthForm = lazy(() => import('./AuthForm'));
+const key = ['session'];
+type Session = { user: User | null; notice?: string };
+
+export default function App({ name = 'My Notes' }: { name?: string }) {
+  const client = useQueryClient();
+  const updates = useRef<BroadcastChannel | null>(null);
+  const session = useQuery({
+    queryKey: key,
+    retry: false,
+    networkMode: 'always',
+    queryFn: async ({ signal }): Promise<Session> => {
+      try {
+        const user = await currentUser(signal);
+        signal.throwIfAborted();
+        const prior = client.getQueryData<Session>(key);
+        if (prior?.user?.id !== user?.id) clearPrivateData();
+        if (!user && prior?.user)
+          return {
+            user,
+            notice: 'My session expired. I need to sign in again.',
+          };
+        return { user, notice: user ? undefined : prior?.notice };
+      } catch (error) {
+        throw signal.aborted ? signal.reason : error;
+      }
+    },
+  });
+
+  function clearPrivateData() {
+    client.removeQueries({
+      predicate: (query) => query.queryKey[0] !== key[0],
+    });
+    client.getMutationCache().clear();
+  }
+
+  useEffect(() => {
+    if (typeof BroadcastChannel === 'undefined') return;
+    const channel = new BroadcastChannel('notes-session');
+    updates.current = channel;
+    channel.onmessage = () => {
+      void client.invalidateQueries({ queryKey: key });
+    };
+    return () => {
+      updates.current = null;
+      channel.close();
+    };
+  }, [client]);
+
+  function changeSession(user: User | null, notice?: string) {
+    void client.cancelQueries({ queryKey: key });
+    clearPrivateData();
+    client.setQueryData<Session>(key, { user, notice });
+    updates.current?.postMessage('changed');
+  }
+
+  const user = session.data?.user;
   return (
-    <main className="welcome">
-      <p className="eyebrow">My personal workspace</p>
-      <h1>{import.meta.env.VITE_APP_NAME || 'My Notes'}</h1>
-      <p>I keep my ideas, plans, and everyday notes here.</p>
-      <p className="notice">
-        I'll be able to sign in and write private, formatted notes here soon.
-      </p>
-    </main>
+    <div className="shell">
+      <header>
+        <div className="brand">
+          <svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true">
+            <rect
+              x="3"
+              y="5"
+              width="25"
+              height="28"
+              rx="6"
+              fill="#a9bcff"
+              transform="rotate(-10 15 19)"
+            />
+            <rect x="8" y="2" width="25" height="29" rx="6" fill="#3356dc" />
+            <path
+              d="M14 11h13M14 16h13M14 21h7"
+              stroke="white"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+            />
+          </svg>
+          {name}
+        </div>
+        <span className="private">
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            aria-hidden="true"
+          >
+            <rect x="5" y="10" width="14" height="11" rx="3" />
+            <path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3" />
+          </svg>
+          Private workspace
+        </span>
+      </header>
+      <main>
+        {session.isPending ? (
+          <CircularProgress aria-label="Checking my session" />
+        ) : session.isError ? (
+          <Alert
+            severity="error"
+            action={
+              <Button
+                disabled={session.isFetching}
+                onClick={() => void session.refetch()}
+              >
+                Retry
+              </Button>
+            }
+          >
+            {feedback(session.error)}
+          </Alert>
+        ) : (
+          <Suspense
+            fallback={<CircularProgress aria-label="Loading sign-in form" />}
+          >
+            <Routes>
+              {user ? (
+                <Route
+                  path="/notes"
+                  element={
+                    <Workspace
+                      key={user.id}
+                      user={user}
+                      onExit={(notice) => changeSession(null, notice)}
+                    />
+                  }
+                />
+              ) : (
+                ['login', 'register'].map((path) => (
+                  <Route
+                    key={path}
+                    path={'/' + path}
+                    element={
+                      <AuthForm
+                        key={path}
+                        signup={path === 'register'}
+                        notice={session.data.notice}
+                        onLogin={changeSession}
+                      />
+                    }
+                  />
+                ))
+              )}
+              <Route
+                path="*"
+                element={<Navigate replace to={user ? '/notes' : '/login'} />}
+              />
+            </Routes>
+          </Suspense>
+        )}
+      </main>
+    </div>
   );
 }
