@@ -457,6 +457,7 @@ describe('Authentication API', function () {
       await request(app)
         .post('/api/notes')
         .set(valid)
+        .set('X-Expected-User-Id', registered.body.user.id)
         .send({ ownerId: 'other', title: 'test' })
         .expect(400);
       await request(app)
@@ -475,6 +476,34 @@ describe('Authentication API', function () {
         });
     } catch (error) {
       throw testFailure('Note policy failed', error);
+    }
+  });
+
+  it('allows authenticated token recovery and logout after anonymous quota exhaustion', async () => {
+    try {
+      await register();
+      const cookie = await login();
+      // The anonymous setup request already consumed one of 60 slots.
+      for (let i = 1; i < 60; i++)
+        await request(app)
+          .get('/api/auth/csrf')
+          .set('Cookie', headers.Cookie)
+          .expect(200);
+      await request(app)
+        .get('/api/auth/csrf')
+        .expect('Retry-After', /^\d+$/)
+        .expect(429);
+      await request(app)
+        .post('/api/auth/logout')
+        .set('Cookie', cookie)
+        .expect(403);
+      await request(app)
+        .post('/api/auth/logout')
+        .set(await csrf(cookie))
+        .expect(204);
+      await request(app).get('/api/auth/me').set('Cookie', cookie).expect(401);
+    } catch (error) {
+      throw testFailure('Token recovery failed', error);
     }
   });
 

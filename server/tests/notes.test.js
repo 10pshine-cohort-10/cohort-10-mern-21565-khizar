@@ -56,7 +56,7 @@ describe('Private notes API', function () {
   let fixture;
   /** @type {import('express').Express} */
   let app;
-  /** @typedef {{ Cookie: string, 'X-CSRF-Token': string }} Headers */
+  /** @typedef {{ Cookie: string, 'X-CSRF-Token': string, 'X-Expected-User-Id': string }} Headers */
   /** @type {Headers} */
   let alice;
   /** @type {Headers} */
@@ -98,7 +98,11 @@ describe('Private notes API', function () {
         .get('/api/auth/csrf')
         .set('Cookie', Cookie)
         .expect(200);
-      return { Cookie, 'X-CSRF-Token': fresh.body.csrfToken };
+      return {
+        Cookie,
+        'X-CSRF-Token': fresh.body.csrfToken,
+        'X-Expected-User-Id': login.body.user.id,
+      };
     } catch (error) {
       throw new Error('Test sign-in failed', { cause: error });
     }
@@ -122,6 +126,36 @@ describe('Private notes API', function () {
   after(() => fixture?.cleanup());
 
   const base = '/api/notes';
+  it('keeps the draft tied to its original account across a token refresh', async () => {
+    try {
+      const draft = { title: 'Private draft' };
+      await request(app)
+        .post(base)
+        .set({ ...alice, Cookie: bob.Cookie })
+        .send(draft)
+        .expect(403);
+      const fresh = await request(app)
+        .get('/api/auth/csrf')
+        .set('Cookie', bob.Cookie)
+        .expect(200);
+      const current = {
+        Cookie: bob.Cookie,
+        'X-CSRF-Token': fresh.body.csrfToken,
+      };
+      await request(app).post(base).set(current).send(draft).expect(400);
+      const refused = await request(app)
+        .post(base)
+        .set({ ...alice, ...current })
+        .send(draft)
+        .expect(409);
+      expect(refused.body.error.code).to.equal('ACCOUNT_CHANGED');
+      expect(await fixture.database.models.Note.countDocuments()).to.equal(0);
+      await request(app).post(base).set(alice).send(draft).expect(201);
+    } catch (error) {
+      throw new Error('Draft account check failed', { cause: error });
+    }
+  });
+
   it('sanitizes stored HTML, preserves formatting and keeps note text out of logs', async () => {
     try {
       const title = 'Private meeting';

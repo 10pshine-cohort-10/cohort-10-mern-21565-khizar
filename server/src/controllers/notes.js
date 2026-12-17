@@ -22,7 +22,11 @@ export function noteController(notes) {
   return {
     async create(req, res, next) {
       try {
-        const note = await notes.create(ownerId(res), req.body);
+        const owner = ownerId(res);
+        const expected = objectId.parse(req.get('X-Expected-User-Id'));
+        if (expected.toLowerCase() !== owner)
+          throw new AppError('ACCOUNT_CHANGED');
+        const note = await notes.create(owner, req.body);
         req.log.info({ event: 'note_created' }, 'I created a note.');
         res
           .location('/api/notes/' + note.id)

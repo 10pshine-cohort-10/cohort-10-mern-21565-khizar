@@ -15,16 +15,20 @@ export function browserPolicy(clientOrigin) {
     },
     credentials: true,
     methods: ['GET', 'POST', 'PATCH', 'DELETE'],
-    allowedHeaders: ['Content-Type', 'X-CSRF-Token'],
+    allowedHeaders: ['Content-Type', 'X-CSRF-Token', 'X-Expected-User-Id'],
     exposedHeaders: ['X-Request-Id', 'Retry-After'],
   });
 }
 
-/** @param {number} limit */
-export function attemptLimit(limit) {
+/**
+ * @param {number} limit
+ * @param {(req: import('express').Request) => string} [keyGenerator]
+ */
+export function attemptLimit(limit, keyGenerator) {
   return rateLimit({
     windowMs: 15 * 60 * 1000,
     limit,
+    ...(keyGenerator ? { keyGenerator } : {}),
     standardHeaders: 'draft-8',
     legacyHeaders: false,
     handler: (_req, _res, next) => next(new AppError('RATE_LIMITED')),

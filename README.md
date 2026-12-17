@@ -313,12 +313,14 @@ async function signIn(email, password) {
 ```
 
 I use the same header for logout and other state-changing requests. A missing,
-expired or mismatched token returns 403 `INVALID_CSRF`. I request a new token
-before retrying. Logout takes no body or an empty JSON object.
+expired or mismatched token returns 403 `INVALID_CSRF`. I fetch a new token and check the
+signed-in account before retrying. I never automatically replay a draft
+under a different account. Logout takes no body or an empty JSON object.
 
 I allow 20 combined registration and login attempts per client IP in 15 minutes,
-including successful requests. Token requests have a separate limit of 60 per
-15 minutes. A 429 `RATE_LIMITED` response includes `Retry-After` in seconds.
+including successful requests. I allow 60 anonymous token requests per
+IP per 15 minutes. Each signed-in session has its own 60 requests per 15
+minutes so anonymous traffic cannot use up my token budget for logout. A 429 `RATE_LIMITED` response includes `Retry-After` in seconds.
 The counters are local to one server process and reset on restart. A deployment
 with multiple API instances needs a shared rate-limit store.
 
@@ -327,6 +329,14 @@ with multiple API instances needs a shared rate-limit store.
 I send my signed-in session cookie on every request. For POST, PATCH and
 DELETE, I also send the `X-CSRF-Token` I fetched after login. I send JSON
 bodies with `Content-Type: application/json`.
+
+When I start a draft, I keep the signed-in `user.id` from login or
+`GET /api/auth/me` with it. On every `POST /api/notes`, including retries,
+I send that original ID as `X-Expected-User-Id`. I never replace it when
+refreshing a CSRF token. A missing or malformed ID returns 400. If another
+account is now signed in, the server returns 409 `ACCOUNT_CHANGED` without
+saving the draft. I stop retrying and return to the original account before
+saving. The server always assigns ownership from the authenticated session.
 
 | Request                             | Example JSON body                                                           | Success                                           |
 | ----------------------------------- | --------------------------------------------------------------------------- | ------------------------------------------------- |
