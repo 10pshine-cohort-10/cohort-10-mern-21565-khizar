@@ -126,6 +126,28 @@ describe('Private notes API', function () {
   after(() => fixture?.cleanup());
 
   const base = '/api/notes';
+  it('does not revoke the current session for a missing or stale logout identity', async () => {
+    try {
+      const current = {
+        Cookie: bob.Cookie,
+        'X-CSRF-Token': bob['X-CSRF-Token'],
+      };
+      await request(app).post('/api/auth/logout').set(current).expect(400);
+      const result = await request(app)
+        .post('/api/auth/logout')
+        .set({ ...alice, ...current })
+        .expect(409);
+      expect(result.body.error.code).to.equal('ACCOUNT_CHANGED');
+      const me = await request(app)
+        .get('/api/auth/me')
+        .set(current)
+        .expect(200);
+      expect(me.body.user.id).to.equal(bob['X-Expected-User-Id']);
+    } catch (error) {
+      throw new Error('Logout account check failed', { cause: error });
+    }
+  });
+
   it('keeps the draft tied to its original account across a token refresh', async () => {
     try {
       const draft = { title: 'Private draft' };

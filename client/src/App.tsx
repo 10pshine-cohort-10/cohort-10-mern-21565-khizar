@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Navigate, Route, Routes } from 'react-router';
 import { Alert, Button, CircularProgress } from '@mui/material';
@@ -41,18 +41,23 @@ export default function App({ name = 'My Notes' }: { name?: string }) {
     client.getMutationCache().clear();
   }
 
+  const refreshSession = useCallback(() => {
+    // An invalidation alone can reuse an in-flight initial /me request.
+    void client
+      .cancelQueries({ queryKey: key })
+      .then(() => client.invalidateQueries({ queryKey: key }));
+  }, [client]);
+
   useEffect(() => {
     if (typeof BroadcastChannel === 'undefined') return;
     const channel = new BroadcastChannel('notes-session');
     updates.current = channel;
-    channel.onmessage = () => {
-      void client.invalidateQueries({ queryKey: key });
-    };
+    channel.onmessage = refreshSession;
     return () => {
       updates.current = null;
       channel.close();
     };
-  }, [client]);
+  }, [refreshSession]);
 
   function changeSession(user: User | null, notice?: string) {
     void client.cancelQueries({ queryKey: key });
@@ -131,6 +136,7 @@ export default function App({ name = 'My Notes' }: { name?: string }) {
                     <Workspace
                       key={user.id}
                       user={user}
+                      onAccountChange={refreshSession}
                       onExit={(notice) => changeSession(null, notice)}
                     />
                   }

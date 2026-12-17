@@ -228,3 +228,63 @@ it('does not submit registration when the token request fails', async () => {
     throw new Error('Registration failure check failed', { cause: error });
   }
 });
+
+it('discards a delayed initial session response after a cross-tab logout', async () => {
+  const original = globalThis.BroadcastChannel;
+  const channel = { onmessage: () => {}, close: jest.fn() };
+  Object.assign(globalThis, { BroadcastChannel: jest.fn(() => channel) });
+  try {
+    let release: (value: Response) => void = () => {};
+    const delayed = new Promise<Response>((resolve) => {
+      release = resolve;
+    });
+    fetchMock.mockReturnValueOnce(delayed).mockResolvedValueOnce(anonymous);
+    open();
+    const signal = fetchMock.mock.calls[0][1]?.signal;
+    act(() => channel.onmessage());
+    expect(signal?.aborted).toBe(true);
+    await screen.findByLabelText('Password');
+    await act(() => {
+      release(authenticated);
+      return delayed.then(() => {});
+    });
+    expect(screen.queryByText('Alex')).toBeNull();
+    expect(client.getQueryData(['session'])).toMatchObject({ user: null });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  } catch (error) {
+    throw new Error('Cross-tab session refresh failed', { cause: error });
+  } finally {
+    globalThis.BroadcastChannel = original;
+  }
+});
+
+it('binds logout to the displayed account and refreshes without replay on conflict', async () => {
+  try {
+    fetchMock
+      .mockResolvedValueOnce(authenticated)
+      .mockResolvedValueOnce(token)
+      .mockResolvedValueOnce(
+        response(409, { error: { code: 'ACCOUNT_CHANGED' } }),
+      )
+      .mockResolvedValueOnce(
+        response(200, { user: { ...account, id: '2', displayName: 'Sam' } }),
+      );
+    const user = open();
+    await user.click(await screen.findByRole('button', { name: 'Sign out' }));
+    expect(await screen.findByText('Sam')).toBeTruthy();
+    expect(fetchMock.mock.calls[2]).toEqual([
+      '/api/auth/logout',
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          'X-Expected-User-Id': account.id,
+          'X-CSRF-Token': 'fresh',
+        }),
+        body: '{}',
+      }),
+    ]);
+    expect(fetchMock.mock.calls[3][0]).toEqual('/api/auth/me');
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  } catch (error) {
+    throw new Error('Logout identity conflict failed', { cause: error });
+  }
+});

@@ -5,8 +5,10 @@ import { ApiError, feedback, submitAuth, type User } from './api';
 export default function Workspace({
   user,
   onExit,
+  onAccountChange,
 }: {
   user: User;
+  onAccountChange: () => void;
   onExit: (notice: string) => void;
 }) {
   const [busy, setBusy] = useState(false);
@@ -14,12 +16,19 @@ export default function Workspace({
   async function logout() {
     setBusy(true);
     try {
-      await submitAuth('logout');
+      await submitAuth('logout', user.id);
       onExit('I’ve signed out.');
     } catch (error) {
       if (error instanceof ApiError && error.code === 'UNAUTHENTICATED')
         onExit(error.message);
-      else setError(feedback(error));
+      else {
+        setError(feedback(error));
+        if (
+          error instanceof ApiError &&
+          (error.code === 'ACCOUNT_CHANGED' || error.code === 'INVALID_CSRF')
+        )
+          onAccountChange();
+      }
     } finally {
       setBusy(false);
     }

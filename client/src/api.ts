@@ -10,6 +10,7 @@ const userResponse = z.object({
 export type User = z.infer<typeof userResponse>['user'];
 const csrfResponse = z.object({ csrfToken: z.string().min(1) });
 const messages = {
+  ACCOUNT_CHANGED: 'My signed-in account changed. I haven’t signed out.',
   INVALID_CREDENTIALS: 'I couldn’t sign in with that email and password.',
   CONFLICT: 'I already have an account with this email. I can sign in instead.',
   RATE_LIMITED:
@@ -65,8 +66,12 @@ export function currentUser(signal: AbortSignal) {
 
 // Every write gets a fresh session token. Never replay a rejected write.
 export function submitAuth(
-  action: 'login' | 'register' | 'logout',
-  body?: { email: string; password: string; displayName?: string },
+  ...[action, input]:
+    | [
+        'login' | 'register',
+        { email: string; password: string; displayName?: string },
+      ]
+    | ['logout', User['id']]
 ) {
   return request('csrf', {})
     .then((data) =>
@@ -75,8 +80,9 @@ export function submitAuth(
         headers: {
           'X-CSRF-Token': csrfResponse.parse(data).csrfToken,
           'Content-Type': 'application/json',
+          ...(action === 'logout' ? { 'X-Expected-User-Id': input } : {}),
         },
-        body: JSON.stringify(body ?? {}),
+        body: JSON.stringify(action === 'logout' ? {} : input),
       }),
     )
     .then((data) =>

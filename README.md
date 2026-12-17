@@ -257,13 +257,13 @@ secret and MongoDB database across restarts so signed cookies remain valid.
 I use a separate secret for each environment. For Docker-hosted MongoDB, I set
 `MONGODB_URI` to the host and port published by my container.
 
-| Request                   | What I send                                  | What I receive                                                      |
-| ------------------------- | -------------------------------------------- | ------------------------------------------------------------------- |
-| GET `/api/auth/csrf`      | Credentials included                         | 200 and `{ csrfToken }` with a session cookie                       |
-| POST `/api/auth/register` | JSON with `displayName`, `email`, `password` | 201 and `{ user }`. I sign in separately.                           |
-| POST `/api/auth/login`    | JSON with `email`, `password`                | 200 and `{ user }` with a fresh session cookie                      |
-| GET `/api/auth/me`        | My session cookie                            | 200 and `{ user }` or 401 for a missing, invalid or expired session |
-| POST `/api/auth/logout`   | My session cookie                            | 204 after session removal and cookie clearing                       |
+| Request                   | What I send                                            | What I receive                                                      |
+| ------------------------- | ------------------------------------------------------ | ------------------------------------------------------------------- |
+| GET `/api/auth/csrf`      | Credentials included                                   | 200 and `{ csrfToken }` with a session cookie                       |
+| POST `/api/auth/register` | JSON with `displayName`, `email`, `password`           | 201 and `{ user }`. I sign in separately.                           |
+| POST `/api/auth/login`    | JSON with `email`, `password`                          | 200 and `{ user }` with a fresh session cookie                      |
+| GET `/api/auth/me`        | My session cookie                                      | 200 and `{ user }` or 401 for a missing, invalid or expired session |
+| POST `/api/auth/logout`   | My session cookie, CSRF token and `X-Expected-User-Id` | 204 after session removal and cookie clearing                       |
 
 I use a trimmed display name of 1–100 characters, a normalized email up to 254
 characters and a password of 12–128 characters. I preserve password whitespace
@@ -339,6 +339,10 @@ I use the same header for logout and other state-changing requests. A missing,
 expired or mismatched token returns 403 `INVALID_CSRF`. I fetch a new token and check the
 signed-in account before retrying. I never automatically replay a draft
 under a different account. Logout takes no body or an empty JSON object.
+For logout I send the displayed account’s `user.id` in `X-Expected-User-Id`.
+If another tab switched accounts, the API returns 409 `ACCOUNT_CHANGED`
+without revoking the new session. The workspace rechecks the current account
+and waits for me to choose whether to sign out.
 
 I allow 20 combined registration and login attempts per client IP in 15 minutes,
 including successful requests. I allow 60 anonymous token requests per
