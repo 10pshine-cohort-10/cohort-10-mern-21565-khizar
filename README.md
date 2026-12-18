@@ -8,11 +8,13 @@ I have added MongoDB persistence and owner-scoped repositories in module 3 on
 `feat/auth-api`. I added API security in module 5 on `feat/api-security` and
 private note endpoints in module 6 on `feat/notes-api`. I added the sign-in,
 signup and protected workspace screens in module 7 on `feat/auth-ui`.
+I added the module 8 dashboard on `feat/notes-dashboard`.
 
 ## What I have implemented
 
 - I can run the client and API together through npm workspaces.
 - I can register, sign in, reopen my workspace and sign out.
+- I can browse my private notes in a paginated grid or list.
 - I load local settings from `.env` and validate server configuration with Zod.
 - I use Pino and pino-http for structured application and HTTP completion logs.
 - I return consistent JSON errors with a server-generated request ID.
@@ -228,13 +230,32 @@ I keep planning documents in ignored `docs/` and reviewer instructions here.
 I preserve `.coderabbit.yaml` unchanged and exclude it from formatting. I keep
 code comments limited to useful configuration or implementation context.
 
+## How I use the module 8 notes dashboard
+
+I open `/notes` after signing in. I see up to six notes per page, most recently
+updated first. I can switch between grid and list views. The URL keeps my
+place, for example `/notes?page=2&view=list`. I can retry failed requests or
+return to the first page if a later page becomes empty. Titles and previews
+are displayed as plain text, with dates in my local time zone.
+
+The New note and Edit links open previews of the upcoming editor routes.
+I can return to the same dashboard page without saving any changes. Creating
+and editing notes in the browser are planned for modules 9 and 10.
+
+The dashboard sends `X-Expected-User-Id` with the list request. A different
+signed-in account returns 409 and triggers a session check before showing
+notes. The server always queries by the authenticated owner. I cache each
+page under `noteKeys.page(userId, page)`. After a successful write, I can
+refresh all affected pages with
+`queryClient.invalidateQueries({ queryKey: noteKeys.all(userId) })`.
+
 ## How I use the module 7 authentication screens
 
 I start MongoDB and run `npm run dev` with the configuration above. I open
 `http://127.0.0.1:5173/register`, enter a display name, an email and a
 12–128 character password, then sign in at `/login`. I reach `/notes` after
 login. This protected screen shows my account and a sign-out button.
-I’ll add the notes dashboard in module 8.
+The notes dashboard is available in module 8.
 
 On reload the app waits for `GET /api/auth/me` before choosing a route.
 I can retry a failed session check. The app rechecks the session when I

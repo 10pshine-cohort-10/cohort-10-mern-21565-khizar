@@ -241,6 +241,25 @@ describe('Private notes API', function () {
     }
   });
 
+  it('rejects a stale dashboard identity without returning another account’s notes', async () => {
+    try {
+      await request(app)
+        .post(base)
+        .set(bob)
+        .send({ title: 'Bob private' })
+        .expect(201);
+      const stale = await request(app)
+        .get(base)
+        .set({ ...alice, Cookie: bob.Cookie })
+        .expect(409);
+      expect(stale.body.error.code).to.equal('ACCOUNT_CHANGED');
+      expect(stale.text).not.to.include('Bob private');
+      await request(app).get(base).set(bob).expect(200);
+    } catch (error) {
+      throw new Error('Dashboard identity check failed', { cause: error });
+    }
+  });
+
   it('isolates owners, paginates and hides inaccessible records behind the same 404', async () => {
     try {
       for (const title of ['First', 'Second']) {

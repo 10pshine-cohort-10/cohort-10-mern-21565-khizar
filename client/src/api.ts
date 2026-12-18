@@ -33,7 +33,7 @@ export function feedback(error: unknown) {
 
 async function request(path: string, init: RequestInit): Promise<unknown> {
   try {
-    const response = await fetch('/api/auth/' + path, {
+    const response = await fetch('/api/' + path, {
       ...init,
       credentials: 'include',
     });
@@ -55,7 +55,7 @@ async function request(path: string, init: RequestInit): Promise<unknown> {
 }
 
 export function currentUser(signal: AbortSignal) {
-  return request('me', { signal })
+  return request('auth/me', { signal })
     .then((data) => userResponse.parse(data).user)
     .catch((error: unknown) => {
       if (error instanceof ApiError && error.code === 'UNAUTHENTICATED')
@@ -73,9 +73,9 @@ export function submitAuth(
       ]
     | ['logout', User['id']]
 ) {
-  return request('csrf', {})
+  return request('auth/csrf', {})
     .then((data) =>
-      request(action, {
+      request('auth/' + action, {
         method: 'POST',
         headers: {
           'X-CSRF-Token': csrfResponse.parse(data).csrfToken,
@@ -88,4 +88,32 @@ export function submitAuth(
     .then((data) =>
       action === 'logout' ? null : userResponse.parse(data).user,
     );
+}
+
+const notePage = z.object({
+  items: z.array(
+    z.object({
+      id: z.string().regex(/^[a-f0-9]{24}$/i),
+      title: z.string(),
+      preview: z.string(),
+      createdAt: z.iso.datetime(),
+      updatedAt: z.iso.datetime(),
+    }),
+  ),
+  page: z.number().int().positive(),
+  pageSize: z.number().int().positive(),
+  hasMore: z.boolean(),
+});
+export type NoteSummary = z.infer<typeof notePage>['items'][number];
+export const pageSize = 6;
+export const noteKeys = {
+  all: (owner: string) => ['notes', owner] as const,
+  page: (owner: string, page: number) =>
+    [...noteKeys.all(owner), 'list', page, pageSize] as const,
+};
+export function listNotes(owner: string, page: number, signal: AbortSignal) {
+  return request(`notes?page=${page}&pageSize=${pageSize}`, {
+    signal,
+    headers: { 'X-Expected-User-Id': owner },
+  }).then((data) => notePage.parse(data));
 }

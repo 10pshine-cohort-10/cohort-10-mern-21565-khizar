@@ -24,7 +24,13 @@ beforeEach(() => {
   client = new QueryClient({
     defaultOptions: { queries: { gcTime: Infinity } },
   });
-  globalThis.fetch = fetchMock.mockReset();
+  fetchMock.mockReset();
+  globalThis.fetch = (url, init) =>
+    String(url).startsWith('/api/notes?')
+      ? Promise.resolve(
+          response(200, { items: [], page: 1, pageSize: 6, hasMore: false }),
+        )
+      : fetchMock(url, init);
 });
 afterEach(() => {
   cleanup();
