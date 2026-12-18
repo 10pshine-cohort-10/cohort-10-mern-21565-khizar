@@ -1,4 +1,13 @@
 const definitions = {
+  ORIGIN_DENIED: {
+    status: 403,
+    message: 'I cannot accept requests from this origin.',
+  },
+  INVALID_CSRF: {
+    status: 403,
+    message: 'I need a valid security token to continue.',
+  },
+  RATE_LIMITED: { status: 429, message: 'I need to wait before trying again.' },
   HTTPS_REQUIRED: {
     status: 403,
     message: 'I need a secure connection to access my account.',
@@ -8,6 +17,11 @@ const definitions = {
     message: 'I could not sign in with that email and password.',
   },
   UNAUTHENTICATED: { status: 401, message: 'I need to sign in to continue.' },
+  ACCOUNT_CHANGED: {
+    status: 409,
+    message:
+      'My signed-in account changed. I need to check the active account before continuing.',
+  },
   CONFLICT: {
     status: 409,
     message: 'I cannot save a record with values already in use.',

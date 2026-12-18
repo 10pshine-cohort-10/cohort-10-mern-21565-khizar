@@ -18,7 +18,7 @@
     "start": "npm run start --workspace server",
     "build": "npm run build --workspace client",
     "preview": "npm run preview --workspace client",
-    "test": "npm run test --workspace server",
+    "test": "npm run test --workspace server && npm run test --workspace client",
     "lint": "eslint . --max-warnings 0",
     "format": "prettier . --write",
     "format:check": "prettier . --check",
@@ -27,6 +27,22 @@
   },
   "overrides": {
     "mocha": {
+      "glob": "14.0.7",
+      "minimatch": "11.0.12"
+    },
+    "@jest/reporters": {
+      "glob": "14.0.7",
+      "minimatch": "11.0.12"
+    },
+    "jest-config": {
+      "glob": "14.0.7",
+      "minimatch": "11.0.12"
+    },
+    "jest-runtime": {
+      "glob": "14.0.7",
+      "minimatch": "11.0.12"
+    },
+    "test-exclude": {
       "glob": "14.0.7",
       "minimatch": "11.0.12"
     }

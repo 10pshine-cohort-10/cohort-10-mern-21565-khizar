@@ -27,6 +27,50 @@ describe('Application foundation', () => {
     expect(response.headers).not.to.have.property('x-powered-by');
   });
 
+  it('allows credentialed preflight only for the configured browser origin', async () => {
+    const clientOrigin = 'https://notes.example.com';
+    const app = createApp({
+      clientOrigin,
+      logger: createLogger({ level: 'silent' }),
+    });
+    try {
+      await request(app)
+        .options('/api/auth/login')
+        .set('Origin', clientOrigin)
+        .set('Access-Control-Request-Method', 'POST')
+        .set(
+          'Access-Control-Request-Headers',
+          'X-CSRF-Token, X-Expected-User-Id',
+        )
+        .expect('Access-Control-Allow-Origin', clientOrigin)
+        .expect('Access-Control-Allow-Credentials', 'true')
+        .expect('Access-Control-Allow-Headers', /X-CSRF-Token/i)
+        .expect('Access-Control-Allow-Headers', /X-Expected-User-Id/i)
+        .expect(204);
+      for (const origin of [
+        'null',
+        'https://notes.example.com.other.test',
+        'http://notes.example.com',
+      ]) {
+        const denied = await request(app)
+          .post('/api/auth/login')
+          .set('Origin', origin)
+          .expect(403);
+        expect(denied.headers).not.to.have.property(
+          'access-control-allow-origin',
+        );
+        expect(denied.body.error.code).to.equal('ORIGIN_DENIED');
+      }
+      await request(app)
+        .get('/api/health')
+        .expect('X-Content-Type-Options', 'nosniff')
+        .expect('X-Frame-Options', 'SAMEORIGIN')
+        .expect(200);
+    } catch (error) {
+      throw new Error('Browser policy failed', { cause: error });
+    }
+  });
+
   it('returns not found for unknown routes', async () => {
     await request(createApp({ logger: createLogger({ level: 'silent' }) }))
       .get('/api/missing')
@@ -50,6 +94,7 @@ describe('Environment configuration', () => {
     const config = parseEnvironment({
       NODE_ENV: 'production',
       TRUSTED_PROXY_IP: '127.0.0.1',
+      CLIENT_ORIGIN: 'https://notes.example.com',
       HOST: '0.0.0.0',
       PORT: '8080',
       UNRELATED_SECRET: 'never-return-this',
@@ -60,6 +105,7 @@ describe('Environment configuration', () => {
       MONGODB_URI: 'mongodb://127.0.0.1:27017/notes_test',
       NODE_ENV: 'production',
       TRUSTED_PROXY_IP: '127.0.0.1',
+      CLIENT_ORIGIN: 'https://notes.example.com',
       HOST: '0.0.0.0',
       PORT: 8080,
       LOG_LEVEL: 'info',
@@ -98,6 +144,25 @@ describe('Environment configuration', () => {
       expect(() => parseEnvironment({ SESSION_SECRET })).to.throw(
         /^I cannot start with invalid environment settings: SESSION_SECRET$/,
       );
+    }
+  });
+
+  it('requires an exact HTTPS client origin in production', () => {
+    for (const CLIENT_ORIGIN of [
+      undefined,
+      '*',
+      'null',
+      'https://example.com/path',
+      'http://example.com',
+      'https://user@example.com',
+    ]) {
+      expect(() =>
+        parseEnvironment({
+          NODE_ENV: 'production',
+          TRUSTED_PROXY_IP: '127.0.0.1',
+          CLIENT_ORIGIN,
+        }),
+      ).to.throw('CLIENT_ORIGIN');
     }
   });
 

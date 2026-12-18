@@ -6,14 +6,31 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "jest --runInBand"
   },
   "dependencies": {
+    "@emotion/react": "11.14.0",
+    "@emotion/styled": "11.14.1",
+    "@hookform/resolvers": "7.0.22",
+    "@mui/material": "9.6.0",
+    "@tanstack/react-query": "5.108.8",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "react-hook-form": "7.93.0",
+    "react-router": "7.18.8",
+    "zod": "4.6.7"
   },
   "devDependencies": {
+    "@jest/globals": "30.5.2",
+    "@swc/core": "1.16.31",
+    "@swc/jest": "0.2.39",
+    "@testing-library/dom": "10.4.2",
+    "@testing-library/react": "16.3.3",
+    "@testing-library/user-event": "14.6.15",
     "@vitejs/plugin-react": "6.3.1",
+    "jest": "30.5.2",
+    "jest-environment-jsdom": "30.5.2",
     "vite": "8.4.2"
   }
 }
