@@ -479,3 +479,176 @@ a:hover {
     gap: 10px;
   }
 }
+
+.composer {
+  width: min(100%, 900px);
+  grid-template-columns: minmax(0, 1fr);
+}
+.compose-top,
+.compose-actions,
+.title-line,
+.tools {
+  display: flex;
+  align-items: center;
+}
+.compose-top,
+.title-line {
+  justify-content: space-between;
+  gap: 14px;
+}
+.compose-actions {
+  gap: 10px;
+}
+.compose-actions .MuiButton-root {
+  min-height: 44px;
+  padding-inline: 18px;
+}
+.paper {
+  background: white;
+  border: 1px solid #dce3f4;
+  border-radius: 20px;
+  box-shadow: 0 6px 24px #29467608;
+  overflow: hidden;
+}
+.title-line {
+  padding: 24px 30px;
+}
+.title-line input {
+  font: inherit;
+  font-size: 28px;
+  letter-spacing: -0.8px;
+  color: #192744;
+  font-weight: 700;
+  width: 100%;
+  min-width: 0;
+  padding: 4px 0;
+  border: 0;
+  border-bottom: 2px solid transparent;
+}
+.title-line input:focus {
+  outline: none;
+  border-color: #3356dc;
+}
+.title-line input::placeholder {
+  color: #748096;
+}
+.title-line span,
+.draft-status {
+  color: #58657c;
+  font-size: 14px;
+  white-space: nowrap;
+}
+.tools {
+  gap: 4px;
+  padding: 9px 22px;
+  flex-wrap: wrap;
+  background: #f8faff;
+  border-block: 1px solid #e3e7f1;
+}
+.tools button {
+  font: inherit;
+  font-weight: 600;
+  background: transparent;
+  color: #31446b;
+  min-width: 39px;
+  min-height: 39px;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.tools button:hover {
+  background: #ebeffb;
+}
+.tools button[aria-pressed='true'] {
+  color: #2147c6;
+  background: #dbe5ff;
+}
+.tools button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.tools button:nth-child(5),
+.tools button:nth-child(7) {
+  margin-left: 14px;
+}
+.tools button:nth-last-child(2) {
+  margin-left: auto;
+}
+.tools button:nth-last-child(-n + 2) {
+  font-size: 21px;
+}
+.rich-text .tiptap {
+  min-height: clamp(300px, 42vh, 620px);
+  line-height: 1.7;
+  padding: 26px 30px;
+  overflow-wrap: anywhere;
+}
+.rich-text .tiptap:focus {
+  outline: none;
+  box-shadow: inset 3px 0 #557afa;
+}
+.tiptap p {
+  color: inherit;
+  margin: 0 0 0.65em;
+}
+.tiptap h2,
+.tiptap h3 {
+  line-height: 1.3;
+  margin: 0.8em 0 0.45em;
+}
+.tiptap > :first-child {
+  margin-top: 0;
+}
+.tiptap blockquote {
+  border-left: 3px solid #7295ef;
+  margin: 1rem 0;
+  padding-left: 1rem;
+  color: #536482;
+}
+.tiptap li p {
+  margin: 0;
+}
+.rich-text[data-empty='true'] .tiptap > p:only-child:before {
+  content: 'Start writing…';
+  pointer-events: none;
+  float: left;
+  height: 0;
+  color: #6a758d;
+}
+.draft-status {
+  text-align: right;
+}
+@media (max-width: 680px) {
+  .compose-top {
+    flex-wrap: wrap;
+  }
+  .compose-top h1 {
+    font-size: 27px;
+  }
+  .compose-actions {
+    gap: 2px;
+    margin-left: auto;
+  }
+  .compose-actions .MuiButton-root {
+    padding-inline: 10px;
+    font-size: 14px;
+  }
+  .title-line,
+  .rich-text .tiptap {
+    padding: 18px;
+  }
+  .title-line input {
+    font-size: 22px;
+  }
+  .tools {
+    padding: 6px 10px;
+    gap: 3px;
+  }
+  .tools button:nth-child(5),
+  .tools button:nth-child(7) {
+    margin-left: 0;
+  }
+  .tools button:nth-last-child(2) {
+    margin-left: 0;
+  }
+}

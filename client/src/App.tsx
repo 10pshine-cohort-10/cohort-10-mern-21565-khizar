@@ -6,12 +6,14 @@ import { currentUser, feedback, type User } from './api';
 import Account from './Account';
 import Dashboard, { EditorPreview } from './Dashboard';
 
+const NewNote = lazy(() => import('./NewNote'));
 const AuthForm = lazy(() => import('./AuthForm'));
 const key = ['session'];
 type Session = { user: User | null; notice?: string };
 
 export default function App({ name = 'My Notes' }: { name?: string }) {
   const client = useQueryClient();
+  const leaveDraftRef = useRef<null | (() => boolean)>(null);
   const updates = useRef<BroadcastChannel | null>(null);
   const session = useQuery({
     queryKey: key,
@@ -97,6 +99,7 @@ export default function App({ name = 'My Notes' }: { name?: string }) {
             key={user.id}
             user={user}
             onAccountChange={refreshSession}
+            canExit={() => leaveDraftRef.current?.() ?? true}
             onExit={(notice) => changeSession(null, notice)}
           />
         ) : (
@@ -135,9 +138,7 @@ export default function App({ name = 'My Notes' }: { name?: string }) {
             {feedback(session.error)}
           </Alert>
         ) : (
-          <Suspense
-            fallback={<CircularProgress aria-label="Loading sign-in form" />}
-          >
+          <Suspense fallback={<CircularProgress aria-label="Loading page" />}>
             <Routes>
               {user ? (
                 <>
@@ -151,7 +152,16 @@ export default function App({ name = 'My Notes' }: { name?: string }) {
                       />
                     }
                   />
-                  <Route path="/notes/new" element={<EditorPreview />} />
+                  <Route
+                    path="/notes/new"
+                    element={
+                      <NewNote
+                        key={user.id}
+                        owner={user.id}
+                        leaveDraftRef={leaveDraftRef}
+                      />
+                    }
+                  />
                   <Route path="/notes/:id/edit" element={<EditorPreview />} />
                 </>
               ) : (
