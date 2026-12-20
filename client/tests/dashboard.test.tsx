@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, jest } from '@jest/globals';
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -242,5 +242,70 @@ it('retains a failed draft, prevents duplicate submissions and invalidates cache
     );
   } catch (error) {
     throw new Error('Note save failed', { cause: error });
+  }
+});
+
+it('keeps a private draft through a failed session check only for its original owner', async () => {
+  try {
+    fetchMock
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce(response({ user: account }))
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce(
+        response({ user: { ...account, id: 'other', displayName: 'Sam' } }),
+      );
+    const user = open('/notes/new');
+    const title = await screen.findByRole('textbox', { name: 'Note title' });
+    const body = await screen.findByRole('textbox', { name: 'Note body' });
+    await user.type(title, 'My private draft');
+    await act(() => client.invalidateQueries({ queryKey: ['session'] }));
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.queryByText(account.email)).toBeNull();
+    await user.click(retry);
+    expect(await screen.findByRole('textbox', { name: 'Note title' })).toBe(
+      title,
+    );
+    expect(screen.getByDisplayValue('My private draft')).toBe(title);
+    expect(screen.getByRole('textbox', { name: 'Note body' })).toBe(body);
+    await act(() => client.invalidateQueries({ queryKey: ['session'] }));
+    await user.click(await screen.findByRole('button', { name: 'Retry' }));
+    await screen.findByText('Sam');
+    expect(screen.queryByDisplayValue('My private draft')).toBeNull();
+    expect(screen.getByRole('textbox', { name: 'Note body' })).not.toBe(body);
+  } catch (error) {
+    throw new Error('Draft session recovery failed', { cause: error });
+  }
+});
+
+it('does not abort an in-flight save when a session recheck fails', async () => {
+  try {
+    let finish: (value: Response) => void = () => {};
+    fetchMock
+      .mockResolvedValueOnce(response({ csrfToken: 'fresh' }))
+      .mockReturnValueOnce(
+        new Promise<Response>((resolve) => {
+          finish = resolve;
+        }),
+      )
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce(response({ user: account }))
+      .mockResolvedValueOnce(response({ ...empty, items: [note] }));
+    const user = open('/notes/new');
+    await user.type(await screen.findByLabelText('Note title'), note.title);
+    await user.click(screen.getByRole('button', { name: 'Save note' }));
+    const signal = fetchMock.mock.calls[2][1]?.signal;
+    await act(() => client.invalidateQueries({ queryKey: ['session'] }));
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+    expect(signal?.aborted).toBe(false);
+    await user.click(retry);
+    await screen.findByRole('button', { name: 'Saving…' });
+    finish(response({ note: { id: note.id } }, 201));
+    await screen.findByText(note.title);
+    expect(
+      fetchMock.mock.calls.filter(([path]) => path === '/api/notes'),
+    ).toHaveLength(1);
+  } catch (error) {
+    throw new Error('Pending save recovery failed', { cause: error });
   }
 });

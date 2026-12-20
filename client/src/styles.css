@@ -12,6 +12,9 @@ body {
     sans-serif;
   -webkit-font-smoothing: antialiased;
 }
+.session-content:not([hidden]) {
+  display: contents;
+}
 .shell {
   min-height: 100svh;
   display: flex;
