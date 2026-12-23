@@ -459,9 +459,24 @@ it('keeps local changes readable when another session removes the note', async (
     const user = open(editPath);
     const title = await screen.findByDisplayValue(note.title);
     await user.type(title, ' updated');
+    const pageKey = noteKeys.page(account.id, 1);
+    client.setQueryData(pageKey, empty);
     const save = screen.getByRole('button', { name: 'Save changes' });
     await user.click(save);
     expect((await screen.findByRole('alert')).textContent).toContain('deleted');
+    expect(client.getQueryState(pageKey)?.isInvalidated).toBe(true);
+    expect(
+      client.getQueryState(noteKeys.detail(account.id, note.id))?.isInvalidated,
+    ).toBe(false);
+    fetchMock.mockResolvedValueOnce(missing);
+    await act(() =>
+      client.refetchQueries({
+        queryKey: noteKeys.all(account.id),
+        type: 'active',
+        stale: true,
+      }),
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(4);
     expect(screen.getByDisplayValue(note.title + ' updated')).toBeTruthy();
     expect(save.hasAttribute('disabled')).toBe(true);
     await user.click(screen.getByRole('button', { name: 'Cancel' }));

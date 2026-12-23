@@ -79,7 +79,32 @@ export function createCsrfProtection(secret) {
     });
   };
 
-  return { protectWrites, issueToken };
+  // Tokens from the separate logout budget must not authorize ordinary writes.
+  const logout = csrfSync({
+    getTokenFromState(req) {
+      if (!req.session.userId) return undefined;
+      return createHmac('sha256', secret)
+        .update('csrf:logout:v1:')
+        .update(req.sessionID)
+        .digest('hex');
+    },
+  });
+
+  /** @type {import('express').RequestHandler} */
+  const issueLogoutToken = (req, res, next) => {
+    const csrfToken = logout.getTokenFromState(req);
+    if (!csrfToken) return next(new AppError('UNAUTHENTICATED'));
+    return res.json({ csrfToken });
+  };
+
+  /** @type {import('express').RequestHandler} */
+  const protectLogout = (req, res, next) => {
+    // Existing clients may already have a valid general session token.
+    if (logout.isRequestValid(req)) return next();
+    return protectWrites(req, res, next);
+  };
+
+  return { protectWrites, issueToken, protectLogout, issueLogoutToken };
 }
 
 const empty = z.strictObject({});

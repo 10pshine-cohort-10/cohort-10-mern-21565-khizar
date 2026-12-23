@@ -401,15 +401,19 @@ I use the same header for logout and other state-changing requests. A missing,
 expired or mismatched token returns 403 `INVALID_CSRF`. I fetch a new token and check the
 signed-in account before retrying. I never automatically replay a draft
 under a different account. Logout takes no body or an empty JSON object.
-For logout I send the displayed account’s `user.id` in `X-Expected-User-Id`.
+For logout I fetch a token from `GET /api/auth/logout/csrf` and send it in
+`X-CSRF-Token` alongside the displayed account’s `user.id` in `X-Expected-User-Id`.
+This token only works for logout. An existing general session token also works.
 If another tab switched accounts, the API returns 409 `ACCOUNT_CHANGED`
 without revoking the new session. The workspace rechecks the current account
 and waits for me to choose whether to sign out.
 
 I allow 20 combined registration and login attempts per client IP in 15 minutes,
 including successful requests. I allow 60 anonymous token requests per
-IP per 15 minutes. Each signed-in session has its own 60 requests per 15
-minutes so anonymous traffic cannot use up my token budget for logout. A 429 `RATE_LIMITED` response includes `Retry-After` in seconds.
+IP per 15 minutes. Each signed-in session has 60 general token requests
+and 10 separate logout token requests per 15 minutes. Saving notes cannot
+use up the logout allowance. A 429 `RATE_LIMITED` response includes
+`Retry-After` in seconds.
 The counters are local to one server process and reset on restart. A deployment
 with multiple API instances needs a shared rate-limit store.
 

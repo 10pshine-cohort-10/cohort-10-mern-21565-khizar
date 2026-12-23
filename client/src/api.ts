@@ -78,7 +78,7 @@ export function submitAuth(
       ]
     | ['logout', User['id']]
 ) {
-  return request('auth/csrf', {})
+  return request(action === 'logout' ? 'auth/logout/csrf' : 'auth/csrf', {})
     .then((data) =>
       request('auth/' + action, {
         method: 'POST',
@@ -115,8 +115,9 @@ export const noteKeys = {
   all: (owner: string) => ['notes', owner] as const,
   detail: (owner: string, id: string) =>
     [...noteKeys.all(owner), 'detail', id] as const,
+  lists: (owner: string) => [...noteKeys.all(owner), 'list'] as const,
   page: (owner: string, page: number) =>
-    [...noteKeys.all(owner), 'list', page, pageSize] as const,
+    [...noteKeys.lists(owner), page, pageSize] as const,
 };
 export function listNotes(owner: string, page: number, signal: AbortSignal) {
   return request(`notes?page=${page}&pageSize=${pageSize}`, {

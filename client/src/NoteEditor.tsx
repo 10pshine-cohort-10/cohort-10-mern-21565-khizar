@@ -179,8 +179,9 @@ function Composer({
       if (controller.signal.aborted) return;
       if (error instanceof ApiError && error.code === 'NOT_FOUND') {
         setMissing(true);
+        // Keep the open detail fresh so focus or reconnect cannot replace the draft.
         void client.invalidateQueries({
-          queryKey: noteKeys.all(owner),
+          queryKey: noteKeys.lists(owner),
           refetchType: 'none',
         });
       }
