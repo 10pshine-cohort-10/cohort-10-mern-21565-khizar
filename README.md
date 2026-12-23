@@ -235,6 +235,7 @@ I use a separate secret for each environment. For Docker-hosted MongoDB, I set
 
 | Request                   | What I send                                  | What I receive                                                      |
 | ------------------------- | -------------------------------------------- | ------------------------------------------------------------------- |
+| GET `/api/auth/csrf`      | Credentials included                         | 200 and `{ csrfToken }` with a session cookie                       |
 | POST `/api/auth/register` | JSON with `displayName`, `email`, `password` | 201 and `{ user }`. I sign in separately.                           |
 | POST `/api/auth/login`    | JSON with `email`, `password`                | 200 and `{ user }` with a fresh session cookie                      |
 | GET `/api/auth/me`        | My session cookie                            | 200 and `{ user }` or 401 for a missing, invalid or expired session |
@@ -257,11 +258,73 @@ terminate HTTPS, overwrite `X-Forwarded-Proto` with the actual client protocol,
 and restrict direct API access to the proxy. I leave this variable unset in local
 development. Production startup requires the proxy address. Auth requests that
 Express cannot verify as HTTPS return 403, and production cookies remain Secure. Sessions expire after
-24 hours of inactivity on auth routes. I store the user ID and cookie metadata
+24 hours of inactivity on auth and notes routes. I store the user ID and cookie metadata
 in MongoDB's `sessions` collection with an expiry index on `expires`. I check
 expiry on lookup even if MongoDB has not yet removed the document.
 I log authentication events without passwords, email addresses or session IDs.
-I will add CSRF protection, rate limits and origin controls in module 5 before deployment.
+
+## How I use the module 5 security controls
+
+I set `CLIENT_ORIGIN` to the exact browser origin, including the scheme and
+non-default port, without a path or trailing slash. Development defaults to
+`http://127.0.0.1:5173`. In production I supply an HTTPS origin and
+`TRUSTED_PROXY_IP`. I configure the proxy to overwrite both forwarded protocol
+and client IP headers. I use same-site hosting so the SameSite=Lax cookie
+works. Helmet sets response headers, and JSON bodies are limited to 100 KB.
+
+I allow credentialed CORS for that one origin. Other supplied origins receive
+403 `ORIGIN_DENIED`. Requests without Origin still need a valid session token
+for writes. I reject unexpected auth query parameters and protected fields.
+
+### How I send a browser request
+
+I fetch a token before registration or login. I keep the token in memory and
+send the matching session cookie with each request. I fetch a fresh token
+after login regenerates the session and after logout before signing in again.
+
+```js
+/**
+ * @param {string} email
+ * @param {string} password
+ * @returns {Promise<Response>}
+ */
+async function signIn(email, password) {
+  try {
+    const options = { credentials: 'include' };
+    const response = await fetch('/api/auth/csrf', options);
+    if (!response.ok) throw new Error('I could not get a security token.');
+    const { csrfToken } = await response.json();
+    return await fetch('/api/auth/login', {
+      ...options,
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRF-Token': csrfToken,
+      },
+      body: JSON.stringify({ email, password }),
+    });
+  } catch (error) {
+    throw new Error('I could not complete the sign-in request.', {
+      cause: error,
+    });
+  }
+}
+```
+
+I use the same header for logout and other state-changing requests. A missing,
+expired or mismatched token returns 403 `INVALID_CSRF`. I request a new token
+before retrying. Logout takes no body or an empty JSON object.
+
+I allow 20 combined registration and login attempts per client IP in 15 minutes,
+including successful requests. Token requests have a separate limit of 60 per
+15 minutes. A 429 `RATE_LIMITED` response includes `Retry-After` in seconds.
+The counters are local to one server process and reset on restart. A deployment
+with multiple API instances needs a shared rate-limit store.
+
+I reserve `/api/notes` for authenticated users and validate IDs, pagination
+and permitted write fields before future handlers run. The owner comes from
+the verified session. The repository returns the same 404 for absent and
+inaccessible notes. Note CRUD handlers and HTML sanitization follow in module 6.
 
 ## How I use the module 3 database layer
 
