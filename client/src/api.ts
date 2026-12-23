@@ -10,6 +10,8 @@ const userResponse = z.object({
 export type User = z.infer<typeof userResponse>['user'];
 const csrfResponse = z.object({ csrfToken: z.string().min(1) });
 const messages = {
+  NOTE_CHANGED:
+    'This note changed elsewhere and wasn’t deleted. I can copy my edits, choose Cancel and reopen the latest version before deleting it.',
   NOT_FOUND:
     'I can’t find this note. It may have been deleted or belong to another account.',
   ACCOUNT_CHANGED:
@@ -141,6 +143,7 @@ export type Draft = z.infer<typeof draftSchema>;
 const noteId = z.string().regex(/^[a-f0-9]{24}$/i);
 const storedNote = z.object({
   id: noteId,
+  revision: z.int().nonnegative(),
   title: z.string(),
   contentHtml: z.string(),
 });
@@ -162,7 +165,7 @@ export function getNote(owner: string, id: string, signal: AbortSignal) {
 type NoteWrite =
   | { method: 'POST'; body: Draft }
   | { method: 'PATCH'; id: string; body: Partial<Draft> }
-  | { method: 'DELETE'; id: string };
+  | { method: 'DELETE'; id: string; revision: number };
 
 export function writeNote(
   owner: string,
@@ -180,6 +183,9 @@ export function writeNote(
           'Content-Type': 'application/json',
           'X-CSRF-Token': csrfResponse.parse(data).csrfToken,
           'X-Expected-User-Id': owner,
+          ...(write.method === 'DELETE'
+            ? { 'X-Expected-Revision': String(write.revision) }
+            : {}),
         },
         body:
           write.method === 'DELETE' ? undefined : JSON.stringify(write.body),

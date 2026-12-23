@@ -104,7 +104,7 @@ function Composer({
   const [title, setTitle] = useState(original?.title ?? '');
   const [html, setHtml] = useState(original?.contentHtml ?? '');
   const [error, setError] = useState('');
-  const [missing, setMissing] = useState(false);
+  const [readOnly, setReadOnly] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [pending, setPending] = useState<'save' | 'delete' | null>(null);
   const sending = useRef<AbortController | null>(null);
@@ -132,11 +132,15 @@ function Composer({
   }, [dirty, pending, leaveDraftRef]);
 
   async function submit(action: 'save' | 'delete') {
-    if (sending.current || saved.current || sessionHidden || missing) return;
+    if (sending.current || saved.current || sessionHidden || readOnly) return;
     let write: Parameters<typeof writeNote>[1];
     if (action === 'delete') {
       if (!original || !confirmDelete) return;
-      write = { method: 'DELETE', id: original.id };
+      write = {
+        method: 'DELETE',
+        id: original.id,
+        revision: original.revision,
+      };
     } else {
       const parsed = draftSchema.safeParse({ title, contentHtml: html });
       if (!parsed.success) {
@@ -177,8 +181,11 @@ function Composer({
       );
     } catch (error) {
       if (controller.signal.aborted) return;
-      if (error instanceof ApiError && error.code === 'NOT_FOUND') {
-        setMissing(true);
+      if (
+        error instanceof ApiError &&
+        (error.code === 'NOT_FOUND' || error.code === 'NOTE_CHANGED')
+      ) {
+        setReadOnly(true);
         // Keep the open detail fresh so focus or reconnect cannot replace the draft.
         void client.invalidateQueries({
           queryKey: noteKeys.lists(owner),
@@ -218,7 +225,7 @@ function Composer({
           <Button
             type="submit"
             variant="contained"
-            disabled={!!pending || missing || (!!original && !dirty)}
+            disabled={!!pending || readOnly || (!!original && !dirty)}
           >
             {pending === 'save'
               ? 'Saving…'
@@ -237,7 +244,7 @@ function Composer({
             value={title}
             required
             disabled={!!pending}
-            readOnly={missing}
+            readOnly={readOnly}
             onChange={(event) => setTitle(event.target.value)}
             placeholder="Note title"
           />
@@ -245,7 +252,7 @@ function Composer({
         </div>
         <RichTextEditor
           initialHtml={original?.contentHtml}
-          disabled={!!pending || missing}
+          disabled={!!pending || readOnly}
           onChange={setHtml}
         />
       </div>
@@ -254,7 +261,7 @@ function Composer({
           <Button
             type="button"
             color="error"
-            disabled={!!pending || missing}
+            disabled={!!pending || readOnly}
             onClick={() => setConfirmDelete(true)}
           >
             <svg

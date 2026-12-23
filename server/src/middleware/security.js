@@ -15,7 +15,12 @@ export function browserPolicy(clientOrigin) {
     },
     credentials: true,
     methods: ['GET', 'POST', 'PATCH', 'DELETE'],
-    allowedHeaders: ['Content-Type', 'X-CSRF-Token', 'X-Expected-User-Id'],
+    allowedHeaders: [
+      'Content-Type',
+      'X-CSRF-Token',
+      'X-Expected-User-Id',
+      'X-Expected-Revision',
+    ],
     exposedHeaders: ['X-Request-Id', 'Retry-After'],
   });
 }

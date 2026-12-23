@@ -12,6 +12,7 @@ const account = { id: 'abc', displayName: 'Jamie', email: 'jamie@example.com' };
 const note = {
   id: '1'.repeat(24),
   title: 'Weekly plan',
+  revision: 7,
   preview: '<img src=x onerror=alert(1)>',
   createdAt: '2026-10-01T09:00:00.000Z',
   updatedAt: '2026-10-10T10:00:00.000Z',
@@ -416,7 +417,11 @@ it('requires confirmation, permits cancellation and retries a failed deletion on
     expect(fetchMock).toHaveBeenCalledTimes(6);
     expect(fetchMock.mock.calls[5]).toEqual([
       '/api/notes/' + note.id,
-      expect.objectContaining({ method: 'DELETE', body: undefined }),
+      expect.objectContaining({
+        method: 'DELETE',
+        body: undefined,
+        headers: expect.objectContaining({ 'X-Expected-Revision': '7' }),
+      }),
     ]);
     finish(response(undefined, 204));
     await screen.findByText('No notes yet');
@@ -447,6 +452,35 @@ it('offers a way back when a requested note is missing after retry', async () =>
     await screen.findByText('No notes yet');
   } catch (error) {
     throw new Error('Missing note recovery failed', { cause: error });
+  }
+});
+
+it('preserves the draft and prevents another stale deletion after a conflict', async () => {
+  try {
+    fetchMock
+      .mockResolvedValueOnce(detail)
+      .mockResolvedValueOnce(csrf)
+      .mockResolvedValueOnce(
+        response({ error: { code: 'NOTE_CHANGED' } }, 409),
+      );
+    const user = open(editPath);
+    await user.type(await screen.findByDisplayValue(note.title), ' draft');
+    const remove = screen.getByRole('button', { name: 'Delete note' });
+    await user.click(remove);
+    await user.click(
+      await screen.findByRole('button', { name: 'Delete permanently' }),
+    );
+    expect((await screen.findByRole('alert')).textContent).toContain('reopen');
+    expect(screen.getByDisplayValue(note.title + ' draft')).toBeTruthy();
+    expect(remove.hasAttribute('disabled')).toBe(true);
+    expect(
+      screen
+        .getByRole('button', { name: 'Save changes' })
+        .hasAttribute('disabled'),
+    ).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  } catch (error) {
+    throw new Error('Stale deletion recovery failed', { cause: error });
   }
 });
 

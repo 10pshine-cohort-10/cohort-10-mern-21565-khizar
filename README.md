@@ -249,6 +249,8 @@ The editor loads a fresh snapshot each time I open a note. It checks the
 session on an account mismatch or expiry, and the API checks the owner on
 every operation. I send `X-Expected-User-Id` for detail reads, edits and
 deletions. A different account receives 409 before a write can proceed.
+If someone saves after I open a note, deletion stops with 409 `NOTE_CHANGED`.
+I can copy my edits, choose **Cancel**, reopen the note and confirm deletion again.
 Concurrent saves to the same field use the last successful write.
 
 ## How I create a note in module 9
@@ -440,7 +442,9 @@ saving. The server always assigns ownership from the authenticated session.
 | DELETE `/api/notes/:id`             | None                                                                        | 204 with no body                                  |
 
 I replace `:id` with the 24-digit hexadecimal `note.id` returned by POST.
-A detail response includes `id`, `title`, `contentHtml`, `createdAt` and
+For DELETE I send the original detail response’s `revision` in the
+`X-Expected-Revision` header. Each save increments it. Missing or invalid
+revisions return 400. A detail response includes `id`, `revision`, `title`, `contentHtml`, `createdAt` and
 `updatedAt`. List items replace the HTML with a plain-text `preview` of up to
 160 Unicode code points. I render titles and previews as text. The server
 takes ownership from the session and returns 404 `NOT_FOUND` for both
@@ -496,7 +500,7 @@ method returns a password hash for the authentication service. I never
 send that result directly to the browser or a logger. I hash passwords in the authentication service before creating a user.
 
 `createNoteRepository()` supports `create(ownerId, input)`, `list(ownerId, options)`,
-`get(ownerId, id)`, `update(ownerId, id, input)`, and `delete(ownerId, id)`.
+`get(ownerId, id)`, `update(ownerId, id, input)`, and `delete(ownerId, id, revision)`.
 I require the owner argument for every operation. My API takes it
 from the authenticated session. I validate IDs as 24-character hexadecimal
 strings and reject operators, unexpected fields, empty updates, and ownership

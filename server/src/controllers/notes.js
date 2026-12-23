@@ -3,6 +3,11 @@ import { AppError } from '../errors/app-error.js';
 import { objectId, pagination } from '../repositories/validation.js';
 
 const empty = z.strictObject({});
+const revision = z
+  .string()
+  .regex(/^(0|[1-9]\d*)$/)
+  .transform(Number)
+  .pipe(z.int().nonnegative());
 const positive = z
   .string()
   .regex(/^[1-9]\d*$/)
@@ -73,7 +78,11 @@ export function noteController(notes) {
     },
     async delete(req, res, next) {
       try {
-        await notes.delete(ownerId(req, res), objectId.parse(req.params.id));
+        await notes.delete(
+          ownerId(req, res),
+          objectId.parse(req.params.id),
+          revision.parse(req.get('X-Expected-Revision')),
+        );
         req.log.info({ event: 'note_deleted' }, 'I deleted a note.');
         res.sendStatus(204);
       } catch (error) {
