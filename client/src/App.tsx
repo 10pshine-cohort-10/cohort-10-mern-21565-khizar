@@ -3,7 +3,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Navigate, Route, Routes } from 'react-router';
 import { Alert, Button, CircularProgress } from '@mui/material';
 import { currentUser, feedback, type User } from './api';
-import Workspace from './Workspace';
+import Account from './Account';
+import Dashboard, { EditorPreview } from './Dashboard';
 
 const AuthForm = lazy(() => import('./AuthForm'));
 const key = ['session'];
@@ -66,9 +67,9 @@ export default function App({ name = 'My Notes' }: { name?: string }) {
     updates.current?.postMessage('changed');
   }
 
-  const user = session.data?.user;
+  const user = session.isSuccess ? session.data.user : null;
   return (
-    <div className="shell">
+    <div className={user ? 'shell signed-in' : 'shell'}>
       <header>
         <div className="brand">
           <svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true">
@@ -91,21 +92,30 @@ export default function App({ name = 'My Notes' }: { name?: string }) {
           </svg>
           {name}
         </div>
-        <span className="private">
-          <svg
-            width="16"
-            height="16"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.8"
-            aria-hidden="true"
-          >
-            <rect x="5" y="10" width="14" height="11" rx="3" />
-            <path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3" />
-          </svg>
-          Private workspace
-        </span>
+        {user ? (
+          <Account
+            key={user.id}
+            user={user}
+            onAccountChange={refreshSession}
+            onExit={(notice) => changeSession(null, notice)}
+          />
+        ) : (
+          <span className="private">
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              aria-hidden="true"
+            >
+              <rect x="5" y="10" width="14" height="11" rx="3" />
+              <path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3" />
+            </svg>
+            Private workspace
+          </span>
+        )}
       </header>
       <main>
         {session.isPending ? (
@@ -130,17 +140,20 @@ export default function App({ name = 'My Notes' }: { name?: string }) {
           >
             <Routes>
               {user ? (
-                <Route
-                  path="/notes"
-                  element={
-                    <Workspace
-                      key={user.id}
-                      user={user}
-                      onAccountChange={refreshSession}
-                      onExit={(notice) => changeSession(null, notice)}
-                    />
-                  }
-                />
+                <>
+                  <Route
+                    path="/notes"
+                    element={
+                      <Dashboard
+                        key={user.id}
+                        userId={user.id}
+                        onAccountChange={refreshSession}
+                      />
+                    }
+                  />
+                  <Route path="/notes/new" element={<EditorPreview />} />
+                  <Route path="/notes/:id/edit" element={<EditorPreview />} />
+                </>
               ) : (
                 ['login', 'register'].map((path) => (
                   <Route

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Alert, Button } from '@mui/material';
 import { ApiError, feedback, submitAuth, type User } from './api';
 
-export default function Workspace({
+export default function Account({
   user,
   onExit,
   onAccountChange,
@@ -34,21 +34,18 @@ export default function Workspace({
     }
   }
   return (
-    <section className="panel">
-      <aside className="art" aria-hidden="true">
-        <img src="/journal.svg" alt="" />
-      </aside>
-      <div className="form-side">
-        <h1>My workspace</h1>
-        <p>
-          I’m signed in as <strong>{user.displayName}</strong>.<br />
-          {user.email}
-        </p>
-        {error && <Alert severity="error">{error}</Alert>}
-        <Button variant="outlined" disabled={busy} onClick={logout}>
-          {busy ? 'Signing out…' : 'Sign out'}
-        </Button>
+    <div className="account">
+      <span className="avatar" aria-hidden="true">
+        {Array.from(user.displayName)[0]?.toUpperCase()}
+      </span>
+      <div className="identity">
+        <strong>{user.displayName}</strong>
+        <span>{user.email}</span>
       </div>
-    </section>
+      <Button variant="outlined" disabled={busy} onClick={logout}>
+        {busy ? 'Signing out…' : 'Sign out'}
+      </Button>
+      {error && <Alert severity="error">{error}</Alert>}
+    </div>
   );
 }

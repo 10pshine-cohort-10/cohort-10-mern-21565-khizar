@@ -38,10 +38,14 @@ export function noteController(notes) {
     },
     async list(req, res, next) {
       try {
-        const result = await notes.list(
-          ownerId(res),
-          listQuery.parse(req.query),
-        );
+        const owner = ownerId(res);
+        const expected = req.get('X-Expected-User-Id');
+        if (
+          expected !== undefined &&
+          objectId.parse(expected).toLowerCase() !== owner
+        )
+          throw new AppError('ACCOUNT_CHANGED');
+        const result = await notes.list(owner, listQuery.parse(req.query));
         req.log.info(
           { event: 'notes_listed', count: result.items.length },
           'I listed my notes.',
