@@ -38,10 +38,14 @@ describe('Application foundation', () => {
         .options('/api/auth/login')
         .set('Origin', clientOrigin)
         .set('Access-Control-Request-Method', 'POST')
-        .set('Access-Control-Request-Headers', 'X-CSRF-Token')
+        .set(
+          'Access-Control-Request-Headers',
+          'X-CSRF-Token, X-Expected-User-Id',
+        )
         .expect('Access-Control-Allow-Origin', clientOrigin)
         .expect('Access-Control-Allow-Credentials', 'true')
         .expect('Access-Control-Allow-Headers', /X-CSRF-Token/i)
+        .expect('Access-Control-Allow-Headers', /X-Expected-User-Id/i)
         .expect(204);
       for (const origin of [
         'null',

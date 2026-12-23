@@ -17,6 +17,11 @@ const definitions = {
     message: 'I could not sign in with that email and password.',
   },
   UNAUTHENTICATED: { status: 401, message: 'I need to sign in to continue.' },
+  ACCOUNT_CHANGED: {
+    status: 409,
+    message:
+      'My signed-in account changed. I need to return to the original account to save this draft.',
+  },
   CONFLICT: {
     status: 409,
     message: 'I cannot save a record with values already in use.',

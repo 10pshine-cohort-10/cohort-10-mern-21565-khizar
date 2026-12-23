@@ -1,9 +1,11 @@
+import { createNoteRepository } from '../repositories/notes.js';
+import { createNoteService } from '../services/notes.js';
+import { noteController, validateNoteRequest } from '../controllers/notes.js';
 import { AppError } from '../errors/app-error.js';
 import {
   attemptLimit,
   createCsrfProtection,
   validateAuth,
-  validateNote,
 } from '../middleware/security.js';
 import { Router } from 'express';
 import session from 'express-session';
@@ -49,7 +51,6 @@ export async function createAuthRouter(database, config) {
     );
     const attempts = attemptLimit(20);
     router.post(['/auth/register', '/auth/login'], attempts);
-    router.get('/auth/csrf', attemptLimit(60));
     router.use('/auth', validateAuth);
     router.use(
       ['/auth', '/notes'],
@@ -64,9 +65,31 @@ export async function createAuthRouter(database, config) {
       }),
       protectWrites,
     );
-    router.get('/auth/csrf', issueToken);
+    const anonymousTokens = attemptLimit(60);
+    const sessionTokens = attemptLimit(60, (req) => req.sessionID);
+    router.get(
+      '/auth/csrf',
+      (req, res, next) => {
+        const limit = req.session.userId ? sessionTokens : anonymousTokens;
+        return limit(req, res, next);
+      },
+      issueToken,
+    );
     router.use('/notes', requireUser(auth));
-    router.all(['/notes', '/notes/:id'], validateNote);
+    const notes = noteController(
+      createNoteService(createNoteRepository(models.Note)),
+    );
+    router
+      .route('/notes')
+      .all(validateNoteRequest)
+      .get(notes.list)
+      .post(notes.create);
+    router
+      .route('/notes/:id')
+      .all(validateNoteRequest)
+      .get(notes.get)
+      .patch(notes.update)
+      .delete(notes.delete);
     router.post('/auth/register', controller.register);
     router.post('/auth/login', controller.login);
     router.get('/auth/me', requireUser(auth), controller.me);
