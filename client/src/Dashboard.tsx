@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link, useParams, useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { Alert, Button, CircularProgress } from '@mui/material';
 import { ApiError, listNotes, noteKeys, type NoteSummary } from './api';
 
@@ -105,13 +105,7 @@ export default function Dashboard({
         <h1 ref={heading} tabIndex={-1} id="dashboard-title">
           My notes
         </h1>
-        <Button
-          component={Link}
-          variant="contained"
-          to={'/notes/new' + search}
-          aria-label="New note (coming soon)"
-          title="New note · Coming soon"
-        >
+        <Button component={Link} variant="contained" to={'/notes/new' + search}>
           <svg
             width="19"
             height="19"
@@ -209,7 +203,7 @@ export default function Dashboard({
               <img src="/journal.svg" alt="" width="196" />
               <h2>{page === 1 ? 'No notes yet' : 'No notes on this page'}</h2>
               {page === 1 ? (
-                <p>My notes will appear here once the editor is available.</p>
+                <p>I can start by creating my first note.</p>
               ) : (
                 <Link to={'/notes' + locationFor(1, list)}>
                   Back to the first page
@@ -233,19 +227,21 @@ export default function Dashboard({
           )}
         </>
       )}
-      <p className="editor-hint">The note editor is coming soon.</p>
+      <p className="editor-hint">Editing existing notes is coming soon.</p>
     </section>
   );
 }
 
 export function EditorPreview() {
-  const { id } = useParams();
   const [params] = useSearchParams();
   return (
     <section className="notes-state">
       <img src="/journal.svg" alt="" width="172" />
-      <h1>{id ? 'Edit note' : 'New note'}</h1>
-      <p>The editor is coming soon. I can browse my notes in the meantime.</p>
+      <h1>Edit note</h1>
+      <p>
+        Editing existing notes is coming soon. I can browse my notes in the
+        meantime.
+      </p>
       <Link
         to={
           '/notes' +

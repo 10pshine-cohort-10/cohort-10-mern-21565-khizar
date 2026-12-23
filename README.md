@@ -8,13 +8,14 @@ I have added MongoDB persistence and owner-scoped repositories in module 3 on
 `feat/auth-api`. I added API security in module 5 on `feat/api-security` and
 private note endpoints in module 6 on `feat/notes-api`. I added the sign-in,
 signup and protected workspace screens in module 7 on `feat/auth-ui`.
-I added the module 8 dashboard on `feat/notes-dashboard`.
+I added the module 8 dashboard on `feat/notes-dashboard` and the module 9
+rich text editor on `feat/note-editor`.
 
 ## What I have implemented
 
 - I can run the client and API together through npm workspaces.
 - I can register, sign in, reopen my workspace and sign out.
-- I can browse my private notes in a paginated grid or list.
+- I can create formatted notes and browse them in a paginated grid or list.
 - I load local settings from `.env` and validate server configuration with Zod.
 - I use Pino and pino-http for structured application and HTTP completion logs.
 - I return consistent JSON errors with a server-generated request ID.
@@ -230,6 +231,27 @@ I keep planning documents in ignored `docs/` and reviewer instructions here.
 I preserve `.coderabbit.yaml` unchanged and exclude it from formatting. I keep
 code comments limited to useful configuration or implementation context.
 
+## How I create a note in module 9
+
+I choose **New note** from the dashboard to open `/notes/new`. I enter a
+title of 1–200 characters after trimming. The body is optional. Tiptap
+supports bold, italic, underline, strikethrough, level 2 and 3 headings,
+bulleted and numbered lists, quotes, undo and redo. Links and media are
+disabled to match the server’s HTML policy. The 50,000-character body
+limit includes formatting markup. The API also limits JSON to 100 KB.
+
+**Save note** fetches a CSRF token, sends the original account ID and
+prevents a second submission while the request is pending. On success I
+return to the first page of the refreshed dashboard in my selected view.
+If a save fails I can correct the draft or retry. I never automatically
+resend a write. If I lose the connection after sending a request, I can
+check the dashboard in another tab before retrying to avoid a duplicate.
+
+**Cancel** returns to the page I came from. I confirm before discarding
+changes when cancelling, navigating back or signing out. The browser can
+also warn me before I reload or leave. My unsaved draft lives only in the
+editor and does not survive a reload, session expiry or account change.
+
 ## How I use the module 8 notes dashboard
 
 I open `/notes` after signing in. I see up to six notes per page, most recently
@@ -238,9 +260,8 @@ place, for example `/notes?page=2&view=list`. I can retry failed requests or
 return to the first page if a later page becomes empty. Titles and previews
 are displayed as plain text, with dates in my local time zone.
 
-The New note and Edit links open previews of the upcoming editor routes.
-I can return to the same dashboard page without saving any changes. Creating
-and editing notes in the browser are planned for modules 9 and 10.
+The New note link opens the editor. The Edit link shows a preview of the
+route planned for module 10. I can return to the same dashboard page.
 
 The dashboard sends `X-Expected-User-Id` with the list request. A different
 signed-in account returns 409 and triggers a session check before showing
