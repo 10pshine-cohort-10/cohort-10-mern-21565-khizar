@@ -8,6 +8,7 @@ function publicNote(note) {
     id: note._id.toString(),
     ownerId: note.ownerId.toString(),
     title: note.title,
+    revision: note.revision,
     contentHtml: note.contentHtml,
     createdAt: note.createdAt,
     updatedAt: note.updatedAt,
@@ -63,21 +64,29 @@ export function createNoteRepository(Note) {
       return databaseOperation(async () => {
         const note = await Note.findOneAndUpdate(
           { _id: objectId.parse(id), ownerId: objectId.parse(ownerId) },
-          { $set: noteUpdate.parse(input) },
+          { $set: noteUpdate.parse(input), $inc: { revision: 1 } },
           { returnDocument: 'after', runValidators: true },
         ).exec();
         if (!note) throw new AppError('NOT_FOUND');
         return publicNote(note);
       });
     },
-    /** @param {string} ownerId @param {string} id */
-    delete(ownerId, id) {
+    /** @param {string} ownerId @param {string} id @param {number} revision */
+    delete(ownerId, id, revision) {
       return databaseOperation(async () => {
-        const result = await Note.deleteOne({
+        const owned = {
           _id: objectId.parse(id),
           ownerId: objectId.parse(ownerId),
-        }).exec();
-        if (result.deletedCount !== 1) throw new AppError('NOT_FOUND');
+        };
+        // Older documents have no revision until their first update.
+        const version =
+          revision === 0
+            ? { $or: [{ revision: 0 }, { revision: { $exists: false } }] }
+            : { revision };
+        const result = await Note.deleteOne({ ...owned, ...version }).exec();
+        if (result.deletedCount === 1) return;
+        if (await Note.exists(owned).exec()) throw new AppError('NOTE_CHANGED');
+        throw new AppError('NOT_FOUND');
       });
     },
   };

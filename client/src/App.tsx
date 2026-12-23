@@ -4,14 +4,16 @@ import { Navigate, Route, Routes } from 'react-router';
 import { Alert, Button, CircularProgress } from '@mui/material';
 import { currentUser, feedback, type User } from './api';
 import Account from './Account';
-import Dashboard, { EditorPreview } from './Dashboard';
+import Dashboard from './Dashboard';
 
+const NoteEditor = lazy(() => import('./NoteEditor'));
 const AuthForm = lazy(() => import('./AuthForm'));
 const key = ['session'];
 type Session = { user: User | null; notice?: string };
 
 export default function App({ name = 'My Notes' }: { name?: string }) {
   const client = useQueryClient();
+  const leaveDraftRef = useRef<null | (() => boolean)>(null);
   const updates = useRef<BroadcastChannel | null>(null);
   const session = useQuery({
     queryKey: key,
@@ -67,7 +69,7 @@ export default function App({ name = 'My Notes' }: { name?: string }) {
     updates.current?.postMessage('changed');
   }
 
-  const user = session.isSuccess ? session.data.user : null;
+  const user = session.data?.user;
   return (
     <div className={user ? 'shell signed-in' : 'shell'}>
       <header>
@@ -92,11 +94,12 @@ export default function App({ name = 'My Notes' }: { name?: string }) {
           </svg>
           {name}
         </div>
-        {user ? (
+        {user && !session.isError ? (
           <Account
             key={user.id}
             user={user}
             onAccountChange={refreshSession}
+            canExit={() => leaveDraftRef.current?.() ?? true}
             onExit={(notice) => changeSession(null, notice)}
           />
         ) : (
@@ -134,48 +137,63 @@ export default function App({ name = 'My Notes' }: { name?: string }) {
           >
             {feedback(session.error)}
           </Alert>
-        ) : (
-          <Suspense
-            fallback={<CircularProgress aria-label="Loading sign-in form" />}
-          >
-            <Routes>
-              {user ? (
-                <>
-                  <Route
-                    path="/notes"
-                    element={
-                      <Dashboard
-                        key={user.id}
-                        userId={user.id}
-                        onAccountChange={refreshSession}
-                      />
-                    }
-                  />
-                  <Route path="/notes/new" element={<EditorPreview />} />
-                  <Route path="/notes/:id/edit" element={<EditorPreview />} />
-                </>
-              ) : (
-                ['login', 'register'].map((path) => (
-                  <Route
-                    key={path}
-                    path={'/' + path}
-                    element={
-                      <AuthForm
+        ) : null}
+        {/* Keep the owner-keyed draft mounted but private until retry succeeds. */}
+        {session.data && (
+          <div hidden={session.isError} className="session-content">
+            <Suspense fallback={<CircularProgress aria-label="Loading page" />}>
+              <Routes>
+                {user ? (
+                  <>
+                    <Route
+                      path="/notes"
+                      element={
+                        <Dashboard
+                          key={user.id}
+                          userId={user.id}
+                          onAccountChange={refreshSession}
+                        />
+                      }
+                    />
+                    {['/notes/new', '/notes/:id/edit'].map((path) => (
+                      <Route
                         key={path}
-                        signup={path === 'register'}
-                        notice={session.data.notice}
-                        onLogin={changeSession}
+                        path={path}
+                        element={
+                          <NoteEditor
+                            key={user.id}
+                            owner={user.id}
+                            leaveDraftRef={leaveDraftRef}
+                            onSessionChange={refreshSession}
+                            sessionHidden={session.isError}
+                          />
+                        }
                       />
-                    }
-                  />
-                ))
-              )}
-              <Route
-                path="*"
-                element={<Navigate replace to={user ? '/notes' : '/login'} />}
-              />
-            </Routes>
-          </Suspense>
+                    ))}
+                  </>
+                ) : (
+                  ['login', 'register'].map((path) => (
+                    <Route
+                      key={path}
+                      path={'/' + path}
+                      element={
+                        <AuthForm
+                          key={path}
+                          signup={path === 'register'}
+                          notice={session.data.notice}
+                          onLogin={changeSession}
+                        />
+                      }
+                    />
+                  ))
+                )}
+                <Route
+                  path="*"
+                  element={<Navigate replace to={user ? '/notes' : '/login'} />}
+                />
+              </Routes>
+            </Suspense>
+          </div>
         )}
       </main>
     </div>

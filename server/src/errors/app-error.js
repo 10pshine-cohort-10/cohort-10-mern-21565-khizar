@@ -22,6 +22,10 @@ const definitions = {
     message:
       'My signed-in account changed. I need to check the active account before continuing.',
   },
+  NOTE_CHANGED: {
+    status: 409,
+    message: 'The note changed. I need to reopen it before deleting it.',
+  },
   CONFLICT: {
     status: 409,
     message: 'I cannot save a record with values already in use.',

@@ -106,6 +106,22 @@ describe('MongoDB persistence and repositories', function () {
     await rejectsWith(users.findById('invalid'), 'VALIDATION_ERROR');
   });
 
+  it('treats notes stored before revision tracking as revision zero', async () => {
+    try {
+      const note = await notes.create(alice, { title: 'Legacy' });
+      await fixture.database.models.Note.collection.updateOne(
+        { title: 'Legacy' },
+        { $unset: { revision: 1 } },
+      );
+      const snapshot = await notes.get(alice, note.id);
+      expect(snapshot.revision).to.equal(0);
+      await notes.delete(alice, note.id, snapshot.revision);
+      await rejectsWith(notes.get(alice, note.id), 'NOT_FOUND');
+    } catch (error) {
+      throw new Error('Legacy deletion failed', { cause: error });
+    }
+  });
+
   it('persists note CRUD and user data across independent connections', async () => {
     const note = await notes.create(alice, {
       title: ' My title ',
@@ -130,7 +146,11 @@ describe('MongoDB persistence and repositories', function () {
         note.updatedAt.getTime(),
       );
       expect((await notes.get(alice, note.id)).title).to.equal('Updated');
-      await notes.delete(alice, note.id);
+      await rejectsWith(
+        notes.delete(alice, note.id, note.revision),
+        'NOTE_CHANGED',
+      );
+      await notes.delete(alice, note.id, updated.revision);
       await rejectsWith(otherNotes.get(alice, note.id), 'NOT_FOUND');
     } finally {
       await other.disconnect();
@@ -151,7 +171,7 @@ describe('MongoDB persistence and repositories', function () {
       notes.update(bob, note.id, { title: 'Stolen' }),
       'NOT_FOUND',
     );
-    await rejectsWith(notes.delete(bob, note.id), 'NOT_FOUND');
+    await rejectsWith(notes.delete(bob, note.id, note.revision), 'NOT_FOUND');
     expect((await notes.get(alice, note.id)).title).to.equal('Private');
     const missing = new mongoose.Types.ObjectId().toString();
     await rejectsWith(notes.get(alice, missing), 'NOT_FOUND');
@@ -159,7 +179,7 @@ describe('MongoDB persistence and repositories', function () {
       notes.update(alice, missing, { title: 'Missing' }),
       'NOT_FOUND',
     );
-    await rejectsWith(notes.delete(alice, missing), 'NOT_FOUND');
+    await rejectsWith(notes.delete(alice, missing, 0), 'NOT_FOUND');
   });
 
   it('rejects missing/malformed owners on every public operation', async () => {
@@ -180,7 +200,7 @@ describe('MongoDB persistence and repositories', function () {
         'VALIDATION_ERROR',
       );
       // @ts-expect-error Check omitted and malicious owner values at runtime.
-      await rejectsWith(notes.delete(owner, id), 'VALIDATION_ERROR');
+      await rejectsWith(notes.delete(owner, id, 0), 'VALIDATION_ERROR');
     }
   });
 
