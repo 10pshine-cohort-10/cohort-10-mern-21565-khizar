@@ -6,12 +6,13 @@ logging/error-handling work into one submission on `chore/project-foundation`.
 I have added MongoDB persistence and owner-scoped repositories in module 3 on
 `feat/database-models`. I added the authentication API in module 4 on
 `feat/auth-api`. I added API security in module 5 on `feat/api-security` and
-private note endpoints in module 6 on `feat/notes-api`.
+private note endpoints in module 6 on `feat/notes-api`. I added the sign-in,
+signup and protected workspace screens in module 7 on `feat/auth-ui`.
 
 ## What I have implemented
 
 - I can run the client and API together through npm workspaces.
-- I can open the initial React screen and check API health.
+- I can register, sign in, reopen my workspace and sign out.
 - I load local settings from `.env` and validate server configuration with Zod.
 - I use Pino and pino-http for structured application and HTTP completion logs.
 - I return consistent JSON errors with a server-generated request ID.
@@ -67,7 +68,7 @@ working directory.
 | `server/.env`: `MONGODB_URI`      | Required                | I supply my MongoDB connection URI; the example uses `mongodb://127.0.0.1:27017/my_notes`. |
 | `server/.env`: `LOG_LEVEL`        | `info`                  | I select `fatal`, `error`, `warn`, `info`, `debug`, `trace`, or `silent`.                  |
 | `client/.env`: `VITE_APP_NAME`    | `My Notes`              | I set the public display name.                                                             |
-| `client/.env`: `API_PROXY_TARGET` | `http://127.0.0.1:3000` | I point the development proxy at my API.                                                   |
+| `client/.env`: `API_PROXY_TARGET` | `http://127.0.0.1:3000` | I point the development and preview proxies at my API.                                     |
 
 I restart development processes after configuration changes. If I change the API
 port, I also update the proxy target. I keep the display name in first person.
@@ -84,7 +85,7 @@ I never place credentials, database connection strings, or session secrets in
 | `npm start`            | I start the API without watch mode.                                   |
 | `npm run build`        | I build the frontend into `client/dist`.                              |
 | `npm run preview`      | I preview the built frontend on port 4173.                            |
-| `npm test`             | I run backend tests.                                                  |
+| `npm test`             | I run backend and frontend tests.                                     |
 | `npm run lint`         | I check JavaScript and TypeScript with ESLint.                        |
 | `npm run format:check` | I check formatting without changing files.                            |
 | `npm run format`       | I format project files without touching CodeRabbit configuration.     |
@@ -116,7 +117,7 @@ I use child processes to verify fatal failures and SIGTERM shutdown independentl
 npm run dev
 ```
 
-I open <http://127.0.0.1:5173> and check the first-person welcome screen at desktop
+I open <http://127.0.0.1:5173> and check the sign-in and signup screens at desktop
 and mobile widths. I check the browser console for errors. I can inspect the
 production bundle with `npm run build` followed by `npm run preview`.
 
@@ -201,7 +202,8 @@ trying to send a second response after headers have been sent.
 ## How I organize the code
 
 ```text
-client/src/                       React entry point, screen, and styles
+client/src/                       React routes, session handling, forms, API client and styles
+client/tests/                     Jest and React Testing Library interaction tests
 client/vite.config.ts            React build and local API proxy
 server/src/app.js                Express factory and middleware ordering
 server/src/server.js             Environment loading and startup
@@ -226,6 +228,27 @@ I keep planning documents in ignored `docs/` and reviewer instructions here.
 I preserve `.coderabbit.yaml` unchanged and exclude it from formatting. I keep
 code comments limited to useful configuration or implementation context.
 
+## How I use the module 7 authentication screens
+
+I start MongoDB and run `npm run dev` with the configuration above. I open
+`http://127.0.0.1:5173/register`, enter a display name, an email and a
+12–128 character password, then sign in at `/login`. I reach `/notes` after
+login. This protected screen shows my account and a sign-out button.
+I’ll add the notes dashboard in module 8.
+
+On reload the app waits for `GET /api/auth/me` before choosing a route.
+I can retry a failed session check. The app rechecks the session when I
+return to a tab and uses BroadcastChannel where available to signal sign-in
+and sign-out across tabs. On account changes or logout it clears private
+TanStack Query data. The browser sends an HttpOnly session cookie. The app
+fetches a fresh CSRF token for each authentication write and never stores
+credentials in local storage.
+
+I run `npm test --workspace client` for the isolated frontend tests with
+mocked HTTP responses. To test a production build locally with Vite preview,
+I set the API's `CLIENT_ORIGIN` to `http://127.0.0.1:4173` and restart the
+API. I restore port 5173 for development.
+
 ## How I use the module 4 authentication API
 
 I set `SESSION_SECRET` in `server/.env` to a private random value generated with
@@ -234,13 +257,13 @@ secret and MongoDB database across restarts so signed cookies remain valid.
 I use a separate secret for each environment. For Docker-hosted MongoDB, I set
 `MONGODB_URI` to the host and port published by my container.
 
-| Request                   | What I send                                  | What I receive                                                      |
-| ------------------------- | -------------------------------------------- | ------------------------------------------------------------------- |
-| GET `/api/auth/csrf`      | Credentials included                         | 200 and `{ csrfToken }` with a session cookie                       |
-| POST `/api/auth/register` | JSON with `displayName`, `email`, `password` | 201 and `{ user }`. I sign in separately.                           |
-| POST `/api/auth/login`    | JSON with `email`, `password`                | 200 and `{ user }` with a fresh session cookie                      |
-| GET `/api/auth/me`        | My session cookie                            | 200 and `{ user }` or 401 for a missing, invalid or expired session |
-| POST `/api/auth/logout`   | My session cookie                            | 204 after session removal and cookie clearing                       |
+| Request                   | What I send                                            | What I receive                                                      |
+| ------------------------- | ------------------------------------------------------ | ------------------------------------------------------------------- |
+| GET `/api/auth/csrf`      | Credentials included                                   | 200 and `{ csrfToken }` with a session cookie                       |
+| POST `/api/auth/register` | JSON with `displayName`, `email`, `password`           | 201 and `{ user }`. I sign in separately.                           |
+| POST `/api/auth/login`    | JSON with `email`, `password`                          | 200 and `{ user }` with a fresh session cookie                      |
+| GET `/api/auth/me`        | My session cookie                                      | 200 and `{ user }` or 401 for a missing, invalid or expired session |
+| POST `/api/auth/logout`   | My session cookie, CSRF token and `X-Expected-User-Id` | 204 after session removal and cookie clearing                       |
 
 I use a trimmed display name of 1–100 characters, a normalized email up to 254
 characters and a password of 12–128 characters. I preserve password whitespace
@@ -316,6 +339,10 @@ I use the same header for logout and other state-changing requests. A missing,
 expired or mismatched token returns 403 `INVALID_CSRF`. I fetch a new token and check the
 signed-in account before retrying. I never automatically replay a draft
 under a different account. Logout takes no body or an empty JSON object.
+For logout I send the displayed account’s `user.id` in `X-Expected-User-Id`.
+If another tab switched accounts, the API returns 409 `ACCOUNT_CHANGED`
+without revoking the new session. The workspace rechecks the current account
+and waits for me to choose whether to sign out.
 
 I allow 20 combined registration and login attempts per client IP in 15 minutes,
 including successful requests. I allow 60 anonymous token requests per

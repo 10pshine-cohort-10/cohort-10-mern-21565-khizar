@@ -1,4 +1,5 @@
 import { promisify } from 'node:util';
+import { objectId } from '../repositories/validation.js';
 import { AppError } from '../errors/app-error.js';
 
 /**
@@ -59,6 +60,10 @@ export function authController(auth, name, cookie) {
     },
     async logout(req, res, next) {
       try {
+        if (!req.session.userId) throw new AppError('UNAUTHENTICATED');
+        const expected = objectId.parse(req.get('X-Expected-User-Id'));
+        if (expected.toLowerCase() !== req.session.userId)
+          throw new AppError('ACCOUNT_CHANGED');
         await promisify(req.session.destroy.bind(req.session))();
         res.clearCookie(name, cookie);
         req.log.info({ event: 'logout_success' }, 'I signed out.');

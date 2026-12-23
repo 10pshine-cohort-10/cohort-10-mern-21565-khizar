@@ -20,7 +20,7 @@ const definitions = {
   ACCOUNT_CHANGED: {
     status: 409,
     message:
-      'My signed-in account changed. I need to return to the original account to save this draft.',
+      'My signed-in account changed. I need to check the active account before continuing.',
   },
   CONFLICT: {
     status: 409,

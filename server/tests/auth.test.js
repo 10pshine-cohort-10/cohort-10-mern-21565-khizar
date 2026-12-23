@@ -244,6 +244,7 @@ describe('Authentication API', function () {
         const result = await request(restarted)
           .post('/api/auth/logout')
           .set(await csrf(cookie, restarted))
+          .set('X-Expected-User-Id', registered.body.user.id)
           .expect(204);
         expect(result.headers['set-cookie'][0]).to.include('notes.sid=;');
       } finally {
@@ -352,7 +353,7 @@ describe('Authentication API', function () {
 
   it('serves the same token to parallel callers without rewriting the login session', async () => {
     try {
-      await register();
+      const registered = await register();
       const cookie = await login();
       const write = mock.method(MongoStore.prototype, 'set');
       try {
@@ -360,7 +361,11 @@ describe('Authentication API', function () {
         expect(first).to.deep.equal(second);
         expect(first['X-CSRF-Token']).not.to.equal(headers['X-CSRF-Token']);
         expect(write.mock.callCount()).to.equal(0);
-        await request(app).post('/api/auth/logout').set(first).expect(204);
+        await request(app)
+          .post('/api/auth/logout')
+          .set(first)
+          .set('X-Expected-User-Id', registered.body.user.id)
+          .expect(204);
       } finally {
         write.mock.restore();
       }
@@ -371,7 +376,7 @@ describe('Authentication API', function () {
 
   it('keeps logout effective when a token request resumes with a stale session', async () => {
     try {
-      await register();
+      const registered = await register();
       const cookie = await login();
       const original = MongoStore.prototype.get;
       /** @type {() => void} */
@@ -392,6 +397,7 @@ describe('Authentication API', function () {
         await request(app)
           .post('/api/auth/logout')
           .set(await csrf(cookie))
+          .set('X-Expected-User-Id', registered.body.user.id)
           .expect(204);
       } finally {
         resume();
@@ -481,7 +487,7 @@ describe('Authentication API', function () {
 
   it('allows authenticated token recovery and logout after anonymous quota exhaustion', async () => {
     try {
-      await register();
+      const registered = await register();
       const cookie = await login();
       // The anonymous setup request already consumed one of 60 slots.
       for (let i = 1; i < 60; i++)
@@ -500,6 +506,7 @@ describe('Authentication API', function () {
       await request(app)
         .post('/api/auth/logout')
         .set(await csrf(cookie))
+        .set('X-Expected-User-Id', registered.body.user.id)
         .expect(204);
       await request(app).get('/api/auth/me').set('Cookie', cookie).expect(401);
     } catch (error) {
