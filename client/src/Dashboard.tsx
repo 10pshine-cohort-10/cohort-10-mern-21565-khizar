@@ -37,8 +37,8 @@ function NoteCard({ note, search }: { note: NoteSummary; search: string }) {
         <Link
           className="edit"
           to={'/notes/' + note.id + '/edit' + search}
-          aria-label={'Edit ' + note.title + ' (coming soon)'}
-          title="Edit note · Coming soon"
+          aria-label={'Edit ' + note.title}
+          title="Edit note"
         >
           <svg
             viewBox="0 0 24 24"
@@ -227,29 +227,6 @@ export default function Dashboard({
           )}
         </>
       )}
-      <p className="editor-hint">Editing existing notes is coming soon.</p>
-    </section>
-  );
-}
-
-export function EditorPreview() {
-  const [params] = useSearchParams();
-  return (
-    <section className="notes-state">
-      <img src="/journal.svg" alt="" width="172" />
-      <h1>Edit note</h1>
-      <p>
-        Editing existing notes is coming soon. I can browse my notes in the
-        meantime.
-      </p>
-      <Link
-        to={
-          '/notes' +
-          locationFor(pageNumber(params), params.get('view') === 'list')
-        }
-      >
-        Back to my notes
-      </Link>
     </section>
   );
 }

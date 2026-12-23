@@ -88,6 +88,15 @@ it('renders plain text and timestamps, with separate pages and return navigation
     fetchMock
       .mockResolvedValueOnce(first)
       .mockResolvedValueOnce(second)
+      .mockResolvedValueOnce(
+        response({
+          note: {
+            ...note,
+            title: 'Earlier note',
+            contentHtml: '<p>Original</p>',
+          },
+        }),
+      )
       .mockResolvedValueOnce(second)
       .mockResolvedValue(first);
     const user = open();
@@ -116,7 +125,7 @@ it('renders plain text and timestamps, with separate pages and return navigation
     expect(client.getQueryData(noteKeys.page(account.id, 2))).toBeDefined();
     await user.click(screen.getByRole('link', { name: /Edit Earlier note/ }));
     await screen.findByRole('heading', { name: 'Edit note' });
-    await user.click(screen.getByText('Back to my notes'));
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
     await screen.findByText('Page 2');
     expect(
       screen
@@ -307,5 +316,179 @@ it('does not abort an in-flight save when a session recheck fails', async () => 
     ).toHaveLength(1);
   } catch (error) {
     throw new Error('Pending save recovery failed', { cause: error });
+  }
+});
+
+const editPath = '/notes/' + note.id + '/edit';
+const detail = response({
+  note: {
+    ...note,
+    contentHtml: '<h2>Plans</h2><p>Keep <strong>this</strong></p>',
+  },
+});
+const csrf = response({ csrfToken: 'fresh' });
+const missing = response({ error: { code: 'NOT_FOUND' } }, 404);
+
+it('loads formatting, retains failed edits and patches only the changed title', async () => {
+  try {
+    let finish: (value: Response) => void = () => {};
+    fetchMock
+      .mockResolvedValueOnce(detail)
+      .mockResolvedValueOnce(csrf)
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce(csrf)
+      .mockReturnValueOnce(
+        new Promise<Response>((resolve) => {
+          finish = resolve;
+        }),
+      )
+      .mockResolvedValueOnce(
+        response({ ...empty, items: [{ ...note, title: 'Revised' }] }),
+      );
+    const user = open(editPath);
+    const title = await screen.findByDisplayValue(note.title);
+    const body = await screen.findByRole('textbox', { name: 'Note body' });
+    expect(body.querySelector('strong')?.textContent).toBe('this');
+    expect(body.querySelector('h2')?.textContent).toBe('Plans');
+    await user.clear(title);
+    await user.type(title, 'Revised');
+    const save = screen.getByRole('button', { name: 'Save changes' });
+    await user.click(save);
+    await screen.findByRole('alert');
+    expect(screen.getByDisplayValue('Revised')).toBe(title);
+    await user.dblClick(save);
+    expect(save.hasAttribute('disabled')).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(6);
+    expect(fetchMock.mock.calls[5]).toEqual([
+      '/api/notes/' + note.id,
+      expect.objectContaining({
+        method: 'PATCH',
+        body: JSON.stringify({ title: 'Revised' }),
+        headers: expect.objectContaining({
+          'X-Expected-User-Id': account.id,
+          'X-CSRF-Token': 'fresh',
+        }),
+      }),
+    ]);
+    finish(response({ note: { ...note, title: 'Revised' } }));
+    await screen.findByRole('heading', { name: 'Revised' });
+    expect(fetchMock.mock.calls[6][0]).toBe('/api/notes?page=1&pageSize=6');
+  } catch (error) {
+    throw new Error('Edit retry failed', { cause: error });
+  }
+});
+
+it('requires confirmation, permits cancellation and retries a failed deletion only on request', async () => {
+  try {
+    let finish: (value: Response) => void = () => {};
+    fetchMock
+      .mockResolvedValueOnce(detail)
+      .mockResolvedValueOnce(csrf)
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce(csrf)
+      .mockReturnValueOnce(
+        new Promise<Response>((resolve) => {
+          finish = resolve;
+        }),
+      )
+      .mockResolvedValueOnce(response(empty));
+    const user = open(editPath);
+    const remove = await screen.findByRole('button', { name: 'Delete note' });
+    await user.click(remove);
+    await user.click(await screen.findByRole('button', { name: 'Keep note' }));
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await user.click(
+      await screen.findByRole('button', { name: 'Delete note' }),
+    );
+    await user.click(
+      await screen.findByRole('button', { name: 'Delete permanently' }),
+    );
+    await screen.findByRole('alert');
+    expect(screen.getByDisplayValue(note.title)).toBeTruthy();
+    await user.click(
+      await screen.findByRole('button', { name: 'Delete note' }),
+    );
+    const confirm = await screen.findByRole('button', {
+      name: 'Delete permanently',
+    });
+    await user.dblClick(confirm);
+    expect(confirm.hasAttribute('disabled')).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(6);
+    expect(fetchMock.mock.calls[5]).toEqual([
+      '/api/notes/' + note.id,
+      expect.objectContaining({ method: 'DELETE', body: undefined }),
+    ]);
+    finish(response(undefined, 204));
+    await screen.findByText('No notes yet');
+    expect(screen.queryByDisplayValue(note.title)).toBeNull();
+  } catch (error) {
+    throw new Error('Delete confirmation failed', { cause: error });
+  }
+});
+
+it('offers a way back when a requested note is missing after retry', async () => {
+  try {
+    let finish: (value: Response) => void = () => {};
+    fetchMock
+      .mockReturnValueOnce(
+        new Promise<Response>((resolve) => {
+          finish = resolve;
+        }),
+      )
+      .mockResolvedValueOnce(missing)
+      .mockResolvedValueOnce(response(empty));
+    const user = open(editPath);
+    await screen.findByLabelText('Loading my note');
+    finish(response({ error: { code: 'DATABASE_UNAVAILABLE' } }, 503));
+    await user.click(await screen.findByRole('button', { name: 'Retry' }));
+    await screen.findByText('Note unavailable');
+    expect(screen.queryByLabelText('Note title')).toBeNull();
+    await user.click(screen.getByText('Back to my notes'));
+    await screen.findByText('No notes yet');
+  } catch (error) {
+    throw new Error('Missing note recovery failed', { cause: error });
+  }
+});
+
+it('keeps local changes readable when another session removes the note', async () => {
+  try {
+    fetchMock
+      .mockResolvedValueOnce(detail)
+      .mockResolvedValueOnce(csrf)
+      .mockResolvedValueOnce(missing);
+    const user = open(editPath);
+    const title = await screen.findByDisplayValue(note.title);
+    await user.type(title, ' updated');
+    const save = screen.getByRole('button', { name: 'Save changes' });
+    await user.click(save);
+    expect((await screen.findByRole('alert')).textContent).toContain('deleted');
+    expect(screen.getByDisplayValue(note.title + ' updated')).toBeTruthy();
+    expect(save.hasAttribute('disabled')).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await user.click(await screen.findByText('Keep writing'));
+    expect(screen.getByDisplayValue(note.title + ' updated')).toBeTruthy();
+  } catch (error) {
+    throw new Error('Concurrent removal failed', { cause: error });
+  }
+});
+
+it('rechecks expired authentication before returning to login', async () => {
+  try {
+    const expired = response({ error: { code: 'UNAUTHENTICATED' } }, 401);
+    fetchMock
+      .mockResolvedValueOnce(detail)
+      .mockResolvedValueOnce(csrf)
+      .mockResolvedValueOnce(expired)
+      .mockResolvedValueOnce(expired);
+    const user = open(editPath);
+    await user.type(await screen.findByDisplayValue(note.title), ' updated');
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await screen.findByText(/session expired/);
+    await screen.findByLabelText('Password');
+    expect(
+      client.getQueryData(noteKeys.detail(account.id, note.id)),
+    ).toBeUndefined();
+  } catch (error) {
+    throw new Error('Session expiry handling failed', { cause: error });
   }
 });

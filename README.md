@@ -9,13 +9,14 @@ I have added MongoDB persistence and owner-scoped repositories in module 3 on
 private note endpoints in module 6 on `feat/notes-api`. I added the sign-in,
 signup and protected workspace screens in module 7 on `feat/auth-ui`.
 I added the module 8 dashboard on `feat/notes-dashboard` and the module 9
-rich text editor on `feat/note-editor`.
+rich text editor on `feat/note-editor`. I added editing and deletion in
+module 10 on `feat/note-edit-delete`.
 
 ## What I have implemented
 
 - I can run the client and API together through npm workspaces.
 - I can register, sign in, reopen my workspace and sign out.
-- I can create formatted notes and browse them in a paginated grid or list.
+- I can create, edit and delete formatted notes and browse them in a grid or list.
 - I load local settings from `.env` and validate server configuration with Zod.
 - I use Pino and pino-http for structured application and HTTP completion logs.
 - I return consistent JSON errors with a server-generated request ID.
@@ -231,6 +232,25 @@ I keep planning documents in ignored `docs/` and reviewer instructions here.
 I preserve `.coderabbit.yaml` unchanged and exclude it from formatting. I keep
 code comments limited to useful configuration or implementation context.
 
+## How I edit and delete notes in module 10
+
+I select the pencil on a note to open `/notes/:id/edit`. I can change the
+title, the formatted body or both. **Save changes** sends only the fields
+I changed and returns me to the most recently updated notes. **Cancel**
+returns to my previous page and layout. I confirm before discarding edits.
+
+**Delete note** opens a confirmation dialog showing the saved title.
+**Keep note** leaves the draft intact. **Delete permanently** removes the
+note and returns to the dashboard. I can retry a failed request without
+retyping my changes. If another session removed the note, I can still copy
+my unsaved changes before leaving the editor.
+
+The editor loads a fresh snapshot each time I open a note. It checks the
+session on an account mismatch or expiry, and the API checks the owner on
+every operation. I send `X-Expected-User-Id` for detail reads, edits and
+deletions. A different account receives 409 before a write can proceed.
+Concurrent saves to the same field use the last successful write.
+
 ## How I create a note in module 9
 
 I choose **New note** from the dashboard to open `/notes/new`. I enter a
@@ -260,8 +280,8 @@ place, for example `/notes?page=2&view=list`. I can retry failed requests or
 return to the first page if a later page becomes empty. Titles and previews
 are displayed as plain text, with dates in my local time zone.
 
-The New note link opens the editor. The Edit link shows a preview of the
-route planned for module 10. I can return to the same dashboard page.
+I use New note to start a draft or Edit to open an existing note. Both
+routes use the same rich text editor.
 
 The dashboard sends `X-Expected-User-Id` with the list request. A different
 signed-in account returns 409 and triggers a session check before showing

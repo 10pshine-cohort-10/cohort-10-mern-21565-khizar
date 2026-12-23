@@ -7,8 +7,6 @@ const extensions = [
     heading: { levels: [2, 3] },
     link: false,
     horizontalRule: false,
-    codeBlock: false,
-    code: false,
   }),
 ];
 

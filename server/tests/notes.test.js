@@ -260,6 +260,33 @@ describe('Private notes API', function () {
     }
   });
 
+  it('rejects stale editor identities before reading, changing or removing a note', async () => {
+    try {
+      const created = await request(app)
+        .post(base)
+        .set(bob)
+        .send({ title: 'Private' })
+        .expect(201);
+      const url = base + '/' + created.body.note.id;
+      const stale = {
+        ...bob,
+        'X-Expected-User-Id': alice['X-Expected-User-Id'],
+      };
+      for (const call of [
+        request(app).get(url),
+        request(app).patch(url).send({ title: 'Changed' }),
+        request(app).delete(url),
+      ]) {
+        /** @type {import('./types.js').TestResponse<import('../src/types.js').ErrorResponse>} */
+        const rejected = await call.set(stale).expect(409);
+        expect(rejected.body.error.code).to.equal('ACCOUNT_CHANGED');
+      }
+      await request(app).get(url).set(bob).expect(200, created.body);
+    } catch (error) {
+      throw new Error('Stale editor account check failed', { cause: error });
+    }
+  });
+
   it('isolates owners, paginates and hides inaccessible records behind the same 404', async () => {
     try {
       for (const title of ['First', 'Second']) {
