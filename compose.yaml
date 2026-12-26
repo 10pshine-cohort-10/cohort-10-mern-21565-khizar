@@ -26,6 +26,8 @@ services:
       dockerfile: server/Dockerfile
     environment:
       NODE_ENV: development
+      # Trust only the proxy that replaces inbound forwarding headers.
+      TRUSTED_PROXY_IP: '${NOTES_WEB_PREFIX:-172.28.13}.10'
       CLIENT_ORIGIN: http://127.0.0.1:${NOTES_PORT:-8080}
       SESSION_SECRET: ${SESSION_SECRET:?Generate the root .env first}
       MONGODB_URI: mongodb://notes:${NOTES_DB_PASSWORD:?Generate the root .env first}@mongo:27017/my_notes?authSource=my_notes
@@ -54,7 +56,9 @@ services:
         condition: service_healthy
     ports:
       - '127.0.0.1:${NOTES_PORT:-8080}:8080'
-    networks: [web]
+    networks:
+      web:
+        ipv4_address: '${NOTES_WEB_PREFIX:-172.28.13}.10'
     healthcheck:
       test:
         [
@@ -66,6 +70,9 @@ services:
       retries: 6
 networks:
   web:
+    ipam:
+      config:
+        - subnet: '${NOTES_WEB_PREFIX:-172.28.13}.0/24'
   storage:
     internal: true
 volumes:

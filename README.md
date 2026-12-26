@@ -60,6 +60,14 @@ the root `.env`, run Compose again and use port 8081 in the browser and curl.
   `/api` requests to Express on the private Compose network. The web and API
   processes run as separate non-root users. Only the frontend publishes a
   host port, bound to loopback.
+- Compose assigns Nginx `172.28.13.10` on the web network. Express trusts
+  only that address for forwarded client IPs. Nginx replaces incoming
+  forwarding headers so the API counts requests by the address Nginx sees.
+  Clients behind the same NAT can still share a limit. If the subnet overlaps
+  another network, I set `NOTES_WEB_PREFIX` in the root `.env` to the first
+  three octets of an unused private /24 (for example, `172.29.42`). I run
+  `docker compose down` and `docker compose up -d --wait` to recreate the
+  network and update both addresses together.
 - The API uses the production dependency set and handles SIGTERM directly.
   Its readiness check pings MongoDB. The frontend checks both the site and
   proxied API readiness. MongoDB checks a read with the application account.
@@ -554,8 +562,8 @@ I use a signed HttpOnly `notes.sid` cookie scoped to `/api` with SameSite=Lax.
 In production I set `TRUSTED_PROXY_IP` to the exact IPv4 or IPv6 address of
 the reverse proxy that connects directly to the API. I configure that proxy to
 terminate HTTPS, overwrite `X-Forwarded-Proto` with the actual client protocol,
-and restrict direct API access to the proxy. I leave this variable unset in local
-development. Production startup requires the proxy address. Auth requests that
+and restrict direct API access to the proxy. I leave this variable unset when running
+the API directly outside Compose. Production startup requires the proxy address. Auth requests that
 Express cannot verify as HTTPS return 403, and production cookies remain Secure. Sessions expire after
 24 hours of inactivity on auth and notes routes. I store the user ID and cookie metadata
 in MongoDB's `sessions` collection with an expiry index on `expires`. I check
