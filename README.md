@@ -10,7 +10,8 @@ private note endpoints in module 6 on `feat/notes-api`. I added the sign-in,
 signup and protected workspace screens in module 7 on `feat/auth-ui`.
 I added the module 8 dashboard on `feat/notes-dashboard` and the module 9
 rich text editor on `feat/note-editor`. I added editing and deletion in
-module 10 on `feat/note-edit-delete`.
+module 10 on `feat/note-edit-delete`. Module 11 improves responsive layouts
+and keyboard accessibility on `feat/ui-polish`.
 
 ## What I have implemented
 
@@ -231,6 +232,22 @@ promise wrapper.
 I keep planning documents in ignored `docs/` and reviewer instructions here.
 I preserve `.coderabbit.yaml` unchanged and exclude it from formatting. I keep
 code comments limited to useful configuration or implementation context.
+
+## How I use the keyboard and small screens in module 11
+
+When I open a page, focus moves to its heading. I use **Tab** and **Shift+Tab**
+to move between controls. In the editor I tab from the title to the formatting
+toolbar. **Left** and **Right** cycle through tools, **Home** and **End** jump
+to the first and last tools, and **Enter** applies a tool and returns me to
+the note body. I can also tab past the toolbar in one step.
+
+An invalid note moves focus to the field with the error. Delete and discard
+dialogs focus the safe action first. **Escape** closes the dialog and returns
+focus to the control that opened it. After saving or deleting, I see a
+confirmation on the dashboard.
+
+On narrow screens the toolbar wraps, dialog buttons stack, and note cards
+use a single column. Long text and code wrap within the editor.
 
 ## How I edit and delete notes in module 10
 

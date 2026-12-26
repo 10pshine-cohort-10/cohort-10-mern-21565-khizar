@@ -10,12 +10,13 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Alert,
   Button,
-  CircularProgress,
   Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
 } from '@mui/material';
+import Loading from './Loading';
+import PageHeading from './PageHeading';
 import {
   ApiError,
   draftSchema,
@@ -63,13 +64,15 @@ function EditNote({ id, ...props }: Props & { id: string }) {
   useEffect(() => {
     if (sessionChanged(note.error)) onSessionChange();
   }, [note.error, onSessionChange]);
-  if (note.isPending) return <CircularProgress aria-label="Loading my note" />;
+  if (note.isPending) return <Loading label="Loading my note" />;
   if (note.isError) {
     const missing =
       note.error instanceof ApiError && note.error.code === 'NOT_FOUND';
     return (
       <section className="notes-state">
-        <h1>{missing ? 'Note unavailable' : 'I couldn’t open this note'}</h1>
+        <PageHeading>
+          {missing ? 'Note unavailable' : 'I couldn’t open this note'}
+        </PageHeading>
         <p role="alert">{feedback(note.error)}</p>
         {!missing && (
           <Button
@@ -103,6 +106,8 @@ function Composer({
   const [original] = useState(initial);
   const [title, setTitle] = useState(original?.title ?? '');
   const [html, setHtml] = useState(original?.contentHtml ?? '');
+  const form = useRef<HTMLFormElement>(null);
+  const [invalid, setInvalid] = useState<'title' | 'contentHtml'>();
   const [error, setError] = useState('');
   const [readOnly, setReadOnly] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -131,6 +136,11 @@ function Composer({
     };
   }, [dirty, pending, leaveDraftRef]);
 
+  function clearValidation() {
+    setInvalid(undefined);
+    setError('');
+  }
+
   async function submit(action: 'save' | 'delete') {
     if (sending.current || saved.current || sessionHidden || readOnly) return;
     let write: Parameters<typeof writeNote>[1];
@@ -144,7 +154,15 @@ function Composer({
     } else {
       const parsed = draftSchema.safeParse({ title, contentHtml: html });
       if (!parsed.success) {
-        setError(parsed.error.issues[0].message);
+        const issue = parsed.error.issues[0];
+        const field = issue.path[0] === 'title' ? 'title' : 'contentHtml';
+        setInvalid(field);
+        setError(issue.message);
+        form.current
+          ?.querySelector<HTMLElement>(
+            field === 'title' ? 'input' : '[contenteditable="true"]',
+          )
+          ?.focus();
         return;
       }
       if (original) {
@@ -162,7 +180,7 @@ function Composer({
     const controller = new AbortController();
     sending.current = controller;
     setPending(action);
-    setError('');
+    clearValidation();
     try {
       await writeNote(owner, write, controller.signal);
       if (controller.signal.aborted) return;
@@ -177,7 +195,7 @@ function Composer({
           : params.get('view') === 'list'
             ? '/notes?view=list'
             : '/notes',
-        { replace: true },
+        { replace: true, state: { noteAction: action } },
       );
     } catch (error) {
       if (controller.signal.aborted) return;
@@ -205,6 +223,7 @@ function Composer({
 
   return (
     <form
+      ref={form}
       className="composer"
       onSubmit={(event) => {
         event.preventDefault();
@@ -213,7 +232,7 @@ function Composer({
       noValidate
     >
       <div className="compose-top">
-        <h1>{original ? 'Edit note' : 'New note'}</h1>
+        <PageHeading>{original ? 'Edit note' : 'New note'}</PageHeading>
         <div className="compose-actions">
           <Button
             type="button"
@@ -235,25 +254,40 @@ function Composer({
           </Button>
         </div>
       </div>
-      {error && <Alert severity="error">{error}</Alert>}
+      {error && (
+        <Alert id="note-error" severity="error">
+          {error}
+        </Alert>
+      )}
       <div className="paper">
         <div className="title-line">
           <input
             type="text"
             aria-label="Note title"
+            aria-invalid={invalid === 'title'}
+            aria-describedby={
+              invalid === 'title' ? 'title-count note-error' : 'title-count'
+            }
             value={title}
             required
             disabled={!!pending}
             readOnly={readOnly}
-            onChange={(event) => setTitle(event.target.value)}
+            onChange={(event) => {
+              setTitle(event.target.value);
+              if (invalid === 'title') clearValidation();
+            }}
             placeholder="Note title"
           />
-          <span>{title.trim().length} / 200</span>
+          <span id="title-count">{title.trim().length} / 200</span>
         </div>
         <RichTextEditor
           initialHtml={original?.contentHtml}
           disabled={!!pending || readOnly}
-          onChange={setHtml}
+          invalid={invalid === 'contentHtml'}
+          onChange={(value) => {
+            setHtml(value);
+            if (invalid === 'contentHtml') clearValidation();
+          }}
         />
       </div>
       <div className="editor-footer">
@@ -328,11 +362,16 @@ function Composer({
         open={blocker.state === 'blocked' && !pending && !sessionHidden}
         onClose={() => blocker.reset?.()}
         aria-labelledby="leave-title"
+        aria-describedby="leave-description"
       >
         <DialogTitle id="leave-title">Discard my changes?</DialogTitle>
-        <DialogContent>My unsaved changes will be lost.</DialogContent>
+        <DialogContent id="leave-description">
+          My unsaved changes will be lost.
+        </DialogContent>
         <DialogActions>
-          <Button onClick={() => blocker.reset?.()}>Keep writing</Button>
+          <Button autoFocus onClick={() => blocker.reset?.()}>
+            Keep writing
+          </Button>
           <Button color="error" onClick={() => blocker.proceed?.()}>
             {original ? 'Discard changes' : 'Discard note'}
           </Button>

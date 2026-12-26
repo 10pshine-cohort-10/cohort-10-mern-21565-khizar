@@ -70,7 +70,9 @@ it('shows loading, a private empty dashboard and the create destination', async 
     expect(screen.getByText(account.email)).toBeTruthy();
     expect(screen.queryByRole('navigation')).toBeNull();
     await user.click(screen.getByRole('link', { name: /New note/ }));
-    await screen.findByRole('heading', { name: 'New note' });
+    expect(await screen.findByRole('heading', { name: 'New note' })).toBe(
+      document.activeElement,
+    );
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     await screen.findByText('No notes yet');
   } catch (error) {
@@ -178,6 +180,33 @@ it('rechecks the session and isolates results after an account switch', async ()
   }
 });
 
+it('moves through formatting with arrows and tabs directly to the note body', async () => {
+  try {
+    const user = open('/notes/new');
+    const title = await screen.findByLabelText('Note title');
+    const bold = await screen.findByRole('button', { name: 'Bold' });
+    const body = screen.getByRole('textbox', { name: 'Note body' });
+    await user.click(title);
+    await user.tab();
+    expect(document.activeElement).toBe(bold);
+    await user.keyboard('{ArrowLeft}');
+    expect(document.activeElement).toBe(
+      screen.getByRole('button', { name: 'Redo' }),
+    );
+    await user.keyboard('{ArrowRight}{ArrowRight}');
+    const italic = screen.getByRole('button', { name: 'Italic' });
+    expect(document.activeElement).toBe(italic);
+    await user.tab();
+    expect(document.activeElement).toBe(body);
+    await user.tab({ shift: true });
+    expect(document.activeElement).toBe(italic);
+    await user.keyboard('{End}{Home}');
+    expect(document.activeElement).toBe(bold);
+  } catch (error) {
+    throw new Error('Keyboard formatting failed', { cause: error });
+  }
+});
+
 it('requires a title and confirms before discarding an unsaved note', async () => {
   try {
     fetchMock.mockResolvedValue(response(empty));
@@ -189,7 +218,14 @@ it('requires a title and confirms before discarding an unsaved note', async () =
       'needs a title',
     );
     expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(title);
+    expect(title.getAttribute('aria-invalid')).toBe('true');
+    expect(title.getAttribute('aria-describedby')?.split(' ')).toContain(
+      screen.getByRole('alert').id,
+    );
     await user.type(title, 'Draft');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(title.getAttribute('aria-invalid')).toBe('false');
     const unload = new Event('beforeunload', { cancelable: true });
     window.dispatchEvent(unload);
     expect(unload.defaultPrevented).toBe(true);
@@ -243,6 +279,7 @@ it('retains a failed draft, prevents duplicate submissions and invalidates cache
       }),
     ]);
     finish(response({ note: { id: note.id } }, 201));
+    await screen.findByText('Note saved.');
     await screen.findByText(note.title);
     expect(
       client.getQueryState(noteKeys.page(account.id, 2))?.isInvalidated,
@@ -311,6 +348,7 @@ it('does not abort an in-flight save when a session recheck fails', async () => 
     await user.click(retry);
     await screen.findByRole('button', { name: 'Saving…' });
     finish(response({ note: { id: note.id } }, 201));
+    await screen.findByText('Note saved.');
     await screen.findByText(note.title);
     expect(
       fetchMock.mock.calls.filter(([path]) => path === '/api/notes'),
@@ -424,6 +462,7 @@ it('requires confirmation, permits cancellation and retries a failed deletion on
       }),
     ]);
     finish(response(undefined, 204));
+    await screen.findByText('Note deleted.');
     await screen.findByText('No notes yet');
     expect(screen.queryByDisplayValue(note.title)).toBeNull();
   } catch (error) {
