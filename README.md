@@ -12,7 +12,8 @@ I added the module 8 dashboard on `feat/notes-dashboard` and the module 9
 rich text editor on `feat/note-editor`. I added editing and deletion in
 module 10 on `feat/note-edit-delete`. Module 11 improves responsive layouts
 and keyboard accessibility on `feat/ui-polish`. Module 12 adds integration tests,
-coverage and GitHub Actions on `ci/tests-and-checks`.
+coverage and GitHub Actions on `ci/tests-and-checks`. Module 13 adds Docker
+packaging and local SonarQube analysis on `chore/docker-quality-delivery`.
 
 ## What I have implemented
 
@@ -30,15 +31,159 @@ coverage and GitHub Actions on `ci/tests-and-checks`.
 - I enforce unique normalized emails and owner-scoped note operations.
 - I expose database readiness at `/api/ready` and close MongoDB during shutdown.
 
-## What I need locally
+## Run My Notes with Docker
+
+I use Docker Engine with Compose v2 or newer. The stack includes MongoDB.
+From a fresh checkout I generate the root `.env` once with Node.js 22+ and
+start the application from the repository root.
+
+```bash
+node deploy/create-env.mjs
+docker compose up --build -d --wait
+docker compose ps
+curl -fsS http://127.0.0.1:8080/api/ready
+```
+
+I open <http://127.0.0.1:8080> and register. I use that exact hostname for
+cookies and origin checks. If the port is busy I add `NOTES_PORT=8081` to
+the root `.env`, run Compose again and use port 8081 in the browser and curl.
+
+![Dashboard showing six example notes](screenshots/dashboard.png)
+
+[Sign in](screenshots/login.png) · [Desktop editor](screenshots/editor.png) ·
+[Mobile editor](screenshots/mobile.png)
+
+### Architecture and credentials
+
+- The browser sends same-origin requests to Nginx. It serves the compiled
+  React app, falls back to the entry point for client routes and forwards
+  `/api` requests to Express on the private Compose network. The web and API
+  processes run as separate non-root users. Only the frontend publishes a
+  host port, bound to loopback.
+- The API uses the production dependency set and handles SIGTERM directly.
+  Its readiness check pings MongoDB. The frontend checks both the site and
+  proxied API readiness. MongoDB checks a read with the application account.
+- The root `.env` is separate from `client/.env` and `server/.env`. The generator
+  refuses to overwrite an existing file. It creates independent hex secrets
+  for `SESSION_SECRET`, `MONGO_ROOT_PASSWORD`, `NOTES_DB_PASSWORD` and
+  `SONAR_DB_PASSWORD`. I keep this file private and backed up. Docker
+  administrators can inspect container environments. I avoid sharing expanded
+  Compose output.
+- MongoDB initializes `notes` with `readWrite` on `my_notes` on the first
+  startup of an empty volume. Only MongoDB receives its root password.
+  I use `docker compose exec mongo mongosh` for local inspection and authenticate
+  against `my_notes` with `db.auth('notes', passwordPrompt())` after switching
+  databases. There is no host database port to connect to.
+- This Compose file is for local HTTP. It sets the API to development mode
+  so cookies work over loopback. For public deployment I terminate TLS on
+  the immediate proxy, restrict API access to that proxy and set
+  `NODE_ENV=production`, `CLIENT_ORIGIN=https://my-host.example` and
+  `TRUSTED_PROXY_IP` to its fixed address. The proxy must overwrite forwarded
+  headers and send the actual HTTPS scheme. I use a secret manager, independent
+  production values and private database networking.
+
+### Stop, rebuild and troubleshoot
+
+```bash
+docker compose logs --tail 50 api frontend
+docker compose down
+docker compose build --no-cache
+docker compose up -d --wait
+```
+
+The named `notes-data` volume keeps notes, accounts and sessions across
+recreation. **Deleting volumes with `docker compose down -v` deletes database
+data.** Changing the password in a file cannot update an existing database
+user. If authentication fails after a restart I restore the original values
+or rotate credentials inside the database and update the file together.
+For a 502 or 503 I check `docker compose ps` and the API logs before retrying.
+For a 403 I check the exact browser origin and proxy scheme.
+
+### Local SonarQube analysis
+
+I run the optional tooling separately from the application. SonarQube uses
+its own PostgreSQL 16 database and named volumes. I allow enough Docker memory
+for the database, search engine and scanner. If the search process fails I
+inspect `docker compose -f compose.quality.yaml --profile quality logs sonarqube`
+and verify the host's Elasticsearch bootstrap limits.
+
+```bash
+npm ci
+npm run coverage
+docker compose -f compose.quality.yaml --profile quality up -d
+curl -fsS http://127.0.0.1:9000/api/system/status
+```
+
+I wait for `UP`, open <http://127.0.0.1:9000>, change the initial local
+administrator password on first login and create the private project
+`my-notes`. I generate a project analysis token in **My Account → Security**.
+I use Bash to pass the token only to the scanner process.
+
+```bash
+read -rs -p 'SonarQube project token ' SONAR_TOKEN
+SONAR_TOKEN="$SONAR_TOKEN" docker compose -f compose.quality.yaml --profile quality run --rm --no-deps scanner
+unset SONAR_TOKEN
+```
+
+The scanner reads the app source and test trees plus both LCOV reports.
+I use the server's default JavaScript and TypeScript profiles and wait for
+the quality gate. I inspect issues, security hotspots and coverage in
+[the local dashboard](http://127.0.0.1:9000/dashboard?id=my-notes).
+I revoke temporary tokens after use. Fork PR checks run without analysis
+credentials. GitHub-hosted runners cannot reach this local instance.
+
+```bash
+docker compose -f compose.quality.yaml --profile quality down
+```
+
+### Delivery checks completed on 26 December 2026
+
+- [x] I built both images and started all three services. The readiness
+      endpoint returned HTTP 200 through Nginx. The frontend ran as `nginx`
+      and Express as `node`. I checked both final images for the local secret
+      values and `.env` files and found none.
+- [x] In Chromium I registered a test user, signed in, saved formatted notes,
+      reloaded the editor directly, checked the persisted bold markup,
+      edited and deleted a note, refreshed the dashboard and signed out.
+      The screenshots above use sample data from that run.
+- [x] I compared the count and digest of five saved notes before and after
+      forcing container recreation. Both matched. The final API image also
+      read the same data. On SIGTERM it logged the database disconnect and
+      exited with status 0.
+- [x] Lint, formatting, type checks and the client build passed. I ran
+      77 server tests and 29 client tests. LCOV line coverage was 97.66% on
+      the server and 97.36% on the client.
+- [x] SonarQube Community Build 26.12.0.136340 and Scanner CLI 8.5.0.16571
+      analyzed 46 files using the Sonar way core profiles and both LCOV
+      reports. The local quality gate passed with 96.9% coverage, 0.0%
+      duplication, zero bugs, vulnerabilities, code smells or security
+      hotspots. The scope covers the application and tests. The scanner
+      container has no Git history for blame information.
+- [x] Trivy 0.77.0 reported no known vulnerabilities in either final
+      application image (Linux amd64). I updated the Alpine runtime packages
+      and kept npm out of the API runtime after the initial scan. This result
+      applies to the images scanned on this date. The separate development
+      dependency audit is covered below.
+
+I can repeat the application image check with the Trivy CLI after starting
+the stack. I refresh the vulnerability database and review new findings
+whenever I rebuild.
+
+```bash
+for service in api frontend; do
+  trivy image --scanners vuln "$(docker compose images -q "$service")"
+done
+```
+
+## What I need for development without Compose
 
 I use Node.js 22.14+ within the 22.x line or Node.js 24+, npm 10 or newer, and
 Git and MongoDB 8.x for normal application startup. I can use `nvm install` and `nvm use` to select the latest patched Node 22
 release through `.nvmrc`. I run MongoDB locally or supply a dedicated development connection URI.
 I do not need a running MongoDB installation for the tests: they start an isolated
-MongoDB process automatically. Docker packaging remains in module 13.
+MongoDB process automatically.
 
-## How I start the application
+## How I start the development servers
 
 I run these commands from the repository root on my first setup:
 
@@ -385,8 +530,7 @@ API. I restore port 5173 for development.
 I set `SESSION_SECRET` in `server/.env` to a private random value generated with
 `openssl rand -hex 32`. Startup requires at least 32 characters. I keep the same
 secret and MongoDB database across restarts so signed cookies remain valid.
-I use a separate secret for each environment. For Docker-hosted MongoDB, I set
-`MONGODB_URI` to the host and port published by my container.
+I use a separate secret for each environment. When running the API outside Compose, I use a separate development database reachable from the host.
 
 | Request                   | What I send                                            | What I receive                                                      |
 | ------------------------- | ------------------------------------------------------ | ------------------------------------------------------------------- |
@@ -637,11 +781,11 @@ own ranges include vulnerable versions. I verify test discovery and `npm audit`
 when changing these overrides. I will remove them once Mocha's dependency ranges
 include compatible patched releases.
 
-## How I submit the remaining work
+## Module and pull request history
 
-I submit the foundation and logging/error handling together in the first PR.
+I submitted the foundation and logging/error handling together in the first PR.
 I retain the original module numbers below so the remaining plan stays traceable.
-I now expect 12 PRs across the original 13 modules.
+The plan covers 12 PRs across the original 13 modules.
 
 | My submission | What I implement                                                             |
 | ------------- | ---------------------------------------------------------------------------- |
