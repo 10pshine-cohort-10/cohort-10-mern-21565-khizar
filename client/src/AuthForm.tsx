@@ -7,6 +7,7 @@ import {
   InputAdornment,
   TextField,
 } from '@mui/material';
+import PageHeading from './PageHeading';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
@@ -130,7 +131,7 @@ export default function AuthForm({ signup, notice, onLogin }: Props) {
         <img src="/journal.svg" alt="" />
       </aside>
       <div className="form-side">
-        <h1>{signup ? 'Create account' : 'Welcome back'}</h1>
+        <PageHeading>{signup ? 'Create account' : 'Welcome back'}</PageHeading>
         <p>
           {signup
             ? 'A private place for my ideas and plans.'

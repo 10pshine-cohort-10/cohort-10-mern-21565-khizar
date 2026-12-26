@@ -15,6 +15,7 @@ describe('Note service', () => {
       const note = {
         id: '1',
         ownerId: '2',
+        revision: 'a'.repeat(64),
         title: 'Title',
         contentHtml: '<p>' + text + 'extra</p>',
         createdAt: new Date(),
@@ -200,6 +201,7 @@ describe('Private notes API', function () {
         'contentHtml',
         'createdAt',
         'updatedAt',
+        'revision',
       );
       expect(note.title).to.equal(title);
       expect(note.contentHtml).to.equal(clean);
@@ -230,7 +232,32 @@ describe('Private notes API', function () {
         .expect(200);
       expect(renamed.body.note.contentHtml).to.equal('<em>Updated</em>');
       await request(app).get(url).set(alice).expect(200, renamed.body);
-      await request(app).delete(url).set(alice).expect(204);
+      expect(note.revision).to.match(/^[a-f0-9]{64}$/);
+      expect(changed.body.note.revision).not.to.equal(note.revision);
+      expect(renamed.body.note.revision).not.to.equal(
+        changed.body.note.revision,
+      );
+      await request(app).delete(url).set(alice).expect(400);
+      await request(app)
+        .delete(url)
+        .set(alice)
+        .set('X-Expected-Revision', '2.0')
+        .expect(400);
+      const stale = await request(app)
+        .delete(url)
+        .set(alice)
+        .set('X-Expected-Revision', String(note.revision))
+        .expect(409);
+      expect(stale.body.error.code).to.equal('NOTE_CHANGED');
+      const fresh = await request(app)
+        .get(url)
+        .set(alice)
+        .expect(200, renamed.body);
+      await request(app)
+        .delete(url)
+        .set(alice)
+        .set('X-Expected-Revision', String(fresh.body.note.revision))
+        .expect(204);
       await request(app).get(url).set(alice).expect(404);
       expect(logs).to.include('note_created').and.include('note_deleted');
       expect(logs).not.to.include(title);
@@ -257,6 +284,33 @@ describe('Private notes API', function () {
       await request(app).get(base).set(bob).expect(200);
     } catch (error) {
       throw new Error('Dashboard identity check failed', { cause: error });
+    }
+  });
+
+  it('rejects stale editor identities before reading, changing or removing a note', async () => {
+    try {
+      const created = await request(app)
+        .post(base)
+        .set(bob)
+        .send({ title: 'Private' })
+        .expect(201);
+      const url = base + '/' + created.body.note.id;
+      const stale = {
+        ...bob,
+        'X-Expected-User-Id': alice['X-Expected-User-Id'],
+      };
+      for (const call of [
+        request(app).get(url),
+        request(app).patch(url).send({ title: 'Changed' }),
+        request(app).delete(url),
+      ]) {
+        /** @type {import('./types.js').TestResponse<import('../src/types.js').ErrorResponse>} */
+        const rejected = await call.set(stale).expect(409);
+        expect(rejected.body.error.code).to.equal('ACCOUNT_CHANGED');
+      }
+      await request(app).get(url).set(bob).expect(200, created.body);
+    } catch (error) {
+      throw new Error('Stale editor account check failed', { cause: error });
     }
   });
 
@@ -290,7 +344,9 @@ describe('Private notes API', function () {
         for (const call of [
           request(app).get(path),
           request(app).patch(path).send({ title: 'Changed' }),
-          request(app).delete(path),
+          request(app)
+            .delete(path)
+            .set('X-Expected-Revision', result.body.note.revision),
         ]) {
           const response = await call.set(alice).expect(404);
           expect(response.body.error.code).to.equal('NOT_FOUND');

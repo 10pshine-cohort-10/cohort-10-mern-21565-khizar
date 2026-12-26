@@ -1,6 +1,20 @@
 * {
   box-sizing: border-box;
 }
+a:focus-visible,
+button:focus-visible,
+.MuiButtonBase-root.Mui-focusVisible {
+  outline: 3px solid #183da7;
+  outline-offset: 2px;
+}
+h1:focus-visible {
+  outline: 2px solid #3356dc;
+  outline-offset: 4px;
+  border-radius: 4px;
+}
+.MuiAlert-root {
+  overflow-wrap: anywhere;
+}
 body {
   margin: 0;
   background: #f7f8fc;
@@ -11,6 +25,9 @@ body {
     Arial,
     sans-serif;
   -webkit-font-smoothing: antialiased;
+}
+.session-content:not([hidden]) {
+  display: contents;
 }
 .shell {
   min-height: 100svh;
@@ -47,6 +64,7 @@ header {
 main {
   display: grid;
   place-items: center;
+  grid-template-columns: minmax(0, 1fr);
   flex: 1;
   padding: 25px 32px 8vh;
 }
@@ -103,11 +121,11 @@ form {
   padding: 14px 16px;
 }
 .field input::placeholder {
-  color: #6a758d;
+  color: #596984;
   opacity: 1;
 }
 .field fieldset {
-  border-color: #cdd4e1;
+  border-color: #828da2;
 }
 .field .MuiFormHelperText-root {
   margin: 5px 0 0;
@@ -265,6 +283,15 @@ a:hover {
   justify-content: space-between;
   gap: 12px;
 }
+.dashboard .MuiAlert-root {
+  margin-bottom: 18px;
+}
+.dashboard-top,
+.view-bar,
+.dashboard nav,
+.compose-actions {
+  flex-wrap: wrap;
+}
 .dashboard-top {
   margin-bottom: 30px;
 }
@@ -285,8 +312,8 @@ a:hover {
   background: white;
 }
 .views button {
-  width: 39px;
-  height: 34px;
+  width: 44px;
+  height: 44px;
   display: grid;
   place-items: center;
   border: 0;
@@ -369,8 +396,8 @@ a:hover {
 .edit {
   color: #63728c;
   flex: none;
-  width: 36px;
-  height: 36px;
+  width: 44px;
+  height: 44px;
   justify-content: center;
   border-radius: 10px;
   margin: -6px -9px -4px 0;
@@ -385,7 +412,7 @@ a:hover {
 .note time {
   margin-top: auto;
   font-size: 13px;
-  color: #65728a;
+  color: #536482;
 }
 .notes.rows {
   grid-template-columns: 100%;
@@ -418,18 +445,15 @@ a:hover {
   justify-items: center;
   gap: 10px;
 }
+.notes-state img {
+  max-width: 100%;
+}
 .notes-state h2,
 .notes-state p {
   margin: 0;
 }
 .notes-state a {
   margin-top: 10px;
-}
-.editor-hint {
-  text-align: center;
-  font-size: 13px;
-  color: #58657c;
-  margin: 26px 0 0;
 }
 @media (max-width: 980px) {
   .notes {
@@ -477,5 +501,236 @@ a:hover {
   }
   .dashboard nav {
     gap: 10px;
+  }
+}
+
+.composer {
+  width: min(100%, 900px);
+  grid-template-columns: minmax(0, 1fr);
+}
+.compose-top,
+.compose-actions,
+.title-line,
+.tools {
+  display: flex;
+  align-items: center;
+}
+.compose-top,
+.title-line {
+  justify-content: space-between;
+  gap: 14px;
+}
+.compose-actions {
+  gap: 10px;
+}
+.compose-actions .MuiButton-root {
+  min-height: 44px;
+  padding-inline: 18px;
+}
+.paper {
+  background: white;
+  border: 1px solid #dce3f4;
+  border-radius: 20px;
+  box-shadow: 0 6px 24px #29467608;
+  overflow: hidden;
+}
+.title-line {
+  padding: 24px 30px;
+}
+.title-line input {
+  font: inherit;
+  font-size: 28px;
+  letter-spacing: -0.8px;
+  color: #192744;
+  font-weight: 700;
+  width: 100%;
+  min-width: 0;
+  padding: 4px 0;
+  border: 0;
+  border-bottom: 2px solid transparent;
+}
+.title-line input:focus {
+  outline: none;
+  border-color: #3356dc;
+}
+.title-line input[aria-invalid='true'] {
+  border-color: #b3261e;
+}
+.title-line input::placeholder {
+  color: #596984;
+}
+.title-line span,
+.draft-status {
+  color: #58657c;
+  font-size: 14px;
+  white-space: nowrap;
+}
+.tools {
+  gap: 4px;
+  padding: 9px 22px;
+  flex-wrap: wrap;
+  background: #f8faff;
+  border-block: 1px solid #e3e7f1;
+}
+.tools button {
+  font: inherit;
+  font-weight: 600;
+  background: transparent;
+  color: #31446b;
+  min-width: 44px;
+  min-height: 44px;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.tools button:hover {
+  background: #ebeffb;
+}
+.tools button[aria-pressed='true'] {
+  color: #2147c6;
+  background: #dbe5ff;
+}
+.tools button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.tools button:nth-child(5),
+.tools button:nth-child(7) {
+  margin-left: 14px;
+}
+.tools button:nth-last-child(2) {
+  margin-left: auto;
+}
+.tools button:nth-last-child(-n + 2) {
+  font-size: 21px;
+}
+.rich-text .tiptap {
+  min-height: clamp(300px, 42vh, 620px);
+  line-height: 1.7;
+  padding: 26px 30px;
+  overflow-wrap: anywhere;
+}
+.rich-text .tiptap:focus {
+  outline: none;
+  box-shadow: inset 3px 0 #557afa;
+}
+.tiptap p {
+  color: inherit;
+  margin: 0 0 0.65em;
+}
+.tiptap h2,
+.tiptap h3 {
+  line-height: 1.3;
+  margin: 0.8em 0 0.45em;
+}
+.tiptap > :first-child {
+  margin-top: 0;
+}
+.tiptap blockquote {
+  border-left: 3px solid #7295ef;
+  margin: 1rem 0;
+  padding-left: 1rem;
+  color: #536482;
+}
+.tiptap li p {
+  margin: 0;
+}
+.rich-text[data-empty='true'] .tiptap > p:only-child:before {
+  content: 'Start writing…';
+  pointer-events: none;
+  float: left;
+  height: 0;
+  color: #596984;
+}
+.draft-status {
+  text-align: right;
+}
+@media (max-width: 680px) {
+  .compose-top {
+    flex-wrap: wrap;
+  }
+  .compose-top h1 {
+    font-size: 27px;
+  }
+  .compose-actions {
+    gap: 2px;
+    margin-left: auto;
+  }
+  .compose-actions .MuiButton-root {
+    padding-inline: 10px;
+    font-size: 14px;
+  }
+  .title-line,
+  .rich-text .tiptap {
+    padding: 18px;
+  }
+  .title-line input {
+    font-size: 22px;
+  }
+  .tools {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(44px, 1fr));
+    padding: 8px;
+    gap: 4px;
+  }
+  .tools button:nth-child(5),
+  .tools button:nth-child(7) {
+    margin-left: 0;
+  }
+  .tools button:nth-last-child(2) {
+    margin-left: 0;
+  }
+}
+
+.editor-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+.editor-footer .draft-status {
+  margin-left: auto;
+}
+.editor-footer svg {
+  margin-right: 7px;
+}
+.tiptap pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: #f1f4fa;
+  padding: 1rem;
+  border-radius: 10px;
+}
+.tiptap code {
+  font-family: monospace;
+  background: #f1f4fa;
+}
+
+.tiptap :is(ul, ol) {
+  padding-inline-start: min(1.6em, 10%);
+}
+@media (max-width: 480px) {
+  .MuiDialog-root .MuiDialog-paper {
+    margin: 12px;
+    max-width: calc(100% - 24px);
+    max-height: calc(100% - 24px);
+  }
+  .MuiDialog-root .MuiDialogActions-root {
+    flex-direction: column;
+    gap: 6px;
+    padding: 12px;
+  }
+  .MuiDialog-root .MuiDialogActions-root .MuiButton-root {
+    margin: 0;
+    width: 100%;
+    min-height: 44px;
+  }
+  .title-line {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .title-line span {
+    margin-left: auto;
   }
 }

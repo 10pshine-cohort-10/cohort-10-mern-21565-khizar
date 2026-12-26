@@ -106,6 +106,49 @@ describe('MongoDB persistence and repositories', function () {
     await rejectsWith(users.findById('invalid'), 'VALIDATION_ERROR');
   });
 
+  it('allows deletion of an unchanged note stored before revision tracking', async () => {
+    try {
+      const note = await notes.create(alice, { title: 'Legacy' });
+      await fixture.database.models.Note.collection.updateOne(
+        { title: 'Legacy' },
+        { $unset: { revision: 1 } },
+      );
+      const snapshot = await notes.get(alice, note.id);
+      expect(snapshot.revision).to.equal(note.revision);
+      await notes.delete(alice, note.id, snapshot.revision);
+      await rejectsWith(notes.get(alice, note.id), 'NOT_FOUND');
+    } catch (error) {
+      throw new Error('Legacy deletion failed', { cause: error });
+    }
+  });
+
+  it('rejects deletion after a legacy write even with the same timestamp and counter', async () => {
+    try {
+      const original = await notes.create(alice, { title: 'Original' });
+      const id = new mongoose.Types.ObjectId(original.id);
+      const collection = fixture.database.models.Note.collection;
+      for (const change of [
+        { contentHtml: '<p>New body</p>' },
+        { title: 'New title' },
+      ]) {
+        const snapshot = await notes.get(alice, original.id);
+        await collection.updateOne({ _id: id }, { $set: change });
+        await rejectsWith(
+          notes.delete(alice, original.id, snapshot.revision),
+          'NOTE_CHANGED',
+        );
+        const latest = await notes.get(alice, original.id);
+        expect(latest).to.include(change);
+        expect(latest.updatedAt).to.deep.equal(original.updatedAt);
+        expect(latest.revision).not.to.equal(snapshot.revision);
+      }
+      const fresh = await notes.get(alice, original.id);
+      await notes.delete(alice, original.id, fresh.revision);
+    } catch (error) {
+      throw new Error('Legacy writer protection failed', { cause: error });
+    }
+  });
+
   it('persists note CRUD and user data across independent connections', async () => {
     const note = await notes.create(alice, {
       title: ' My title ',
@@ -130,7 +173,11 @@ describe('MongoDB persistence and repositories', function () {
         note.updatedAt.getTime(),
       );
       expect((await notes.get(alice, note.id)).title).to.equal('Updated');
-      await notes.delete(alice, note.id);
+      await rejectsWith(
+        notes.delete(alice, note.id, note.revision),
+        'NOTE_CHANGED',
+      );
+      await notes.delete(alice, note.id, updated.revision);
       await rejectsWith(otherNotes.get(alice, note.id), 'NOT_FOUND');
     } finally {
       await other.disconnect();
@@ -151,7 +198,7 @@ describe('MongoDB persistence and repositories', function () {
       notes.update(bob, note.id, { title: 'Stolen' }),
       'NOT_FOUND',
     );
-    await rejectsWith(notes.delete(bob, note.id), 'NOT_FOUND');
+    await rejectsWith(notes.delete(bob, note.id, note.revision), 'NOT_FOUND');
     expect((await notes.get(alice, note.id)).title).to.equal('Private');
     const missing = new mongoose.Types.ObjectId().toString();
     await rejectsWith(notes.get(alice, missing), 'NOT_FOUND');
@@ -159,7 +206,7 @@ describe('MongoDB persistence and repositories', function () {
       notes.update(alice, missing, { title: 'Missing' }),
       'NOT_FOUND',
     );
-    await rejectsWith(notes.delete(alice, missing), 'NOT_FOUND');
+    await rejectsWith(notes.delete(alice, missing, note.revision), 'NOT_FOUND');
   });
 
   it('rejects missing/malformed owners on every public operation', async () => {
@@ -179,8 +226,11 @@ describe('MongoDB persistence and repositories', function () {
         notes.update(owner, id, { title: 'Invalid' }),
         'VALIDATION_ERROR',
       );
-      // @ts-expect-error Check omitted and malicious owner values at runtime.
-      await rejectsWith(notes.delete(owner, id), 'VALIDATION_ERROR');
+      await rejectsWith(
+        // @ts-expect-error Check omitted and malicious owner values at runtime.
+        notes.delete(owner, id, '0'.repeat(64)),
+        'VALIDATION_ERROR',
+      );
     }
   });
 

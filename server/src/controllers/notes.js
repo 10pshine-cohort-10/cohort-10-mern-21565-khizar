@@ -3,6 +3,7 @@ import { AppError } from '../errors/app-error.js';
 import { objectId, pagination } from '../repositories/validation.js';
 
 const empty = z.strictObject({});
+const revision = z.string().regex(/^[a-f0-9]{64}$/);
 const positive = z
   .string()
   .regex(/^[1-9]\d*$/)
@@ -22,10 +23,7 @@ export function noteController(notes) {
   return {
     async create(req, res, next) {
       try {
-        const owner = ownerId(res);
-        const expected = objectId.parse(req.get('X-Expected-User-Id'));
-        if (expected.toLowerCase() !== owner)
-          throw new AppError('ACCOUNT_CHANGED');
+        const owner = ownerId(req, res, true);
         const note = await notes.create(owner, req.body);
         req.log.info({ event: 'note_created' }, 'I created a note.');
         res
@@ -38,13 +36,7 @@ export function noteController(notes) {
     },
     async list(req, res, next) {
       try {
-        const owner = ownerId(res);
-        const expected = req.get('X-Expected-User-Id');
-        if (
-          expected !== undefined &&
-          objectId.parse(expected).toLowerCase() !== owner
-        )
-          throw new AppError('ACCOUNT_CHANGED');
+        const owner = ownerId(req, res);
         const result = await notes.list(owner, listQuery.parse(req.query));
         req.log.info(
           { event: 'notes_listed', count: result.items.length },
@@ -58,7 +50,7 @@ export function noteController(notes) {
     async get(req, res, next) {
       try {
         const note = await notes.get(
-          ownerId(res),
+          ownerId(req, res),
           objectId.parse(req.params.id),
         );
         req.log.info({ event: 'note_read' }, 'I opened a note.');
@@ -70,7 +62,7 @@ export function noteController(notes) {
     async update(req, res, next) {
       try {
         const note = await notes.update(
-          ownerId(res),
+          ownerId(req, res),
           objectId.parse(req.params.id),
           req.body,
         );
@@ -82,7 +74,11 @@ export function noteController(notes) {
     },
     async delete(req, res, next) {
       try {
-        await notes.delete(ownerId(res), objectId.parse(req.params.id));
+        await notes.delete(
+          ownerId(req, res),
+          objectId.parse(req.params.id),
+          revision.parse(req.get('X-Expected-Revision')),
+        );
         req.log.info({ event: 'note_deleted' }, 'I deleted a note.');
         res.sendStatus(204);
       } catch (error) {
@@ -92,9 +88,18 @@ export function noteController(notes) {
   };
 }
 
-/** @param {import('express').Response} res */
-function ownerId(res) {
+/**
+ * @param {import('express').Request} req
+ * @param {import('express').Response} res
+ */
+function ownerId(req, res, required = false) {
   if (!res.locals.user) throw new AppError('UNAUTHENTICATED');
+  const expected = req.get('X-Expected-User-Id');
+  if (
+    (required || expected !== undefined) &&
+    objectId.parse(expected).toLowerCase() !== res.locals.user.id
+  )
+    throw new AppError('ACCOUNT_CHANGED');
   return res.locals.user.id;
 }
 
