@@ -8,13 +8,17 @@ I have added MongoDB persistence and owner-scoped repositories in module 3 on
 `feat/auth-api`. I added API security in module 5 on `feat/api-security` and
 private note endpoints in module 6 on `feat/notes-api`. I added the sign-in,
 signup and protected workspace screens in module 7 on `feat/auth-ui`.
-I added the module 8 dashboard on `feat/notes-dashboard`.
+I added the module 8 dashboard on `feat/notes-dashboard` and the module 9
+rich text editor on `feat/note-editor`. I added editing and deletion in
+module 10 on `feat/note-edit-delete`. Module 11 improves responsive layouts
+and keyboard accessibility on `feat/ui-polish`. Module 12 adds integration tests,
+coverage and GitHub Actions on `ci/tests-and-checks`.
 
 ## What I have implemented
 
 - I can run the client and API together through npm workspaces.
 - I can register, sign in, reopen my workspace and sign out.
-- I can browse my private notes in a paginated grid or list.
+- I can create, edit and delete formatted notes and browse them in a grid or list.
 - I load local settings from `.env` and validate server configuration with Zod.
 - I use Pino and pino-http for structured application and HTTP completion logs.
 - I return consistent JSON errors with a server-generated request ID.
@@ -88,6 +92,7 @@ I never place credentials, database connection strings, or session secrets in
 | `npm run build`        | I build the frontend into `client/dist`.                              |
 | `npm run preview`      | I preview the built frontend on port 4173.                            |
 | `npm test`             | I run backend and frontend tests.                                     |
+| `npm run coverage`     | I run both suites and write separate LCOV reports.                    |
 | `npm run lint`         | I check JavaScript and TypeScript with ESLint.                        |
 | `npm run format:check` | I check formatting without changing files.                            |
 | `npm run format`       | I format project files without touching CodeRabbit configuration.     |
@@ -113,15 +118,60 @@ I expect passing tests, lint, formatting, and build checks. I test failure paths
 with injected test routes; I do not expose deliberate crash endpoints in the app.
 I use child processes to verify fatal failures and SIGTERM shutdown independently.
 
-### My browser check
+### Module 12 coverage and CI
+
+I run these commands from the repository root with the Node version in `.nvmrc`.
 
 ```bash
-npm run dev
+npm ci --no-audit
+npm run lint
+npm run format:check
+npm run typecheck
+npm run coverage
+npm run build
+npm audit --omit=dev --audit-level=high
+npm audit --audit-level=critical
 ```
 
-I open <http://127.0.0.1:5173> and check the sign-in and signup screens at desktop
-and mobile widths. I check the browser console for errors. I can inspect the
-production bundle with `npm run build` followed by `npm run preview`.
+The server uses c8 and the client uses Jest with V8 coverage. I can run either
+suite with `npm run coverage --workspace server` or `npm run coverage --workspace client`.
+I read the terminal tables for uncovered lines. The reports are
+`server/coverage/lcov.info` and `client/coverage/lcov.info`. Each report uses
+source paths relative to its workspace. Both include source files the tests
+never import. The browser checklist covers the real client entry point,
+formatting controls and browser session cookies that component tests can miss.
+
+The **Project checks** workflow runs on pull requests, pushes to `main` and
+`ci/tests-and-checks`, and manual dispatch. It uses an isolated MongoDB 8.0
+service with a dynamically assigned port and the test database safeguards
+described below. Tests generate their own session secret. Fork PRs use the
+`pull_request` event, read-only repository access and no saved checkout credentials.
+I download **coverage** from the run summary within 14 days and check both reports.
+
+Production advisories rated high or critical fail the build. The full audit
+also reports development advisories and fails on critical findings. I review
+high findings in the test tools separately, including the
+[parse5 advisory](https://github.com/advisories/GHSA-wp8c-jm64-5g84) affecting
+the Jest browser environment.
+
+### My browser acceptance checklist
+
+I start a local development database and run `npm run dev`. I open
+<http://127.0.0.1:5173> at desktop and mobile widths with the real API.
+
+- [ ] Register, sign in and reload. Check that the same account stays signed in.
+- [ ] Create a note using the keyboard, apply bold and a list, then save.
+      Check the plain-text preview in grid and list views and reopen the note
+      to verify formatting persisted.
+- [ ] Edit the title, go offline and try to save. Confirm the draft remains.
+      Reconnect, retry once and reload to verify the saved change.
+- [ ] In a separate browser profile, sign in as another user. Check that the
+      first user's note is absent and its edit URL reveals no content.
+- [ ] Open the same note in two tabs. Save in one and attempt deletion in the
+      older tab. Check that deletion stops. Reopen the latest version, cancel
+      the dialog with Escape, then confirm deletion and reload the dashboard.
+- [ ] Sign out, go back and refresh. Confirm the sign-in screen protects the
+      workspace and the console shows no unexpected errors.
 
 ### My health and request-ID checks
 
@@ -230,6 +280,67 @@ I keep planning documents in ignored `docs/` and reviewer instructions here.
 I preserve `.coderabbit.yaml` unchanged and exclude it from formatting. I keep
 code comments limited to useful configuration or implementation context.
 
+## How I use the keyboard and small screens in module 11
+
+When I open a page, focus moves to its heading. I use **Tab** and **Shift+Tab**
+to move between controls. In the editor I tab from the title to the formatting
+toolbar. **Left** and **Right** cycle through tools, **Home** and **End** jump
+to the first and last tools, and **Enter** applies a tool and returns me to
+the note body. I can also tab past the toolbar in one step.
+
+An invalid note moves focus to the field with the error. Delete and discard
+dialogs focus the safe action first. **Escape** closes the dialog and returns
+focus to the control that opened it. After saving or deleting, I see a
+confirmation on the dashboard.
+
+On narrow screens the toolbar wraps, dialog buttons stack, and note cards
+use a single column. Long text and code wrap within the editor.
+
+## How I edit and delete notes in module 10
+
+I select the pencil on a note to open `/notes/:id/edit`. I can change the
+title, the formatted body or both. **Save changes** sends only the fields
+I changed and returns me to the most recently updated notes. **Cancel**
+returns to my previous page and layout. I confirm before discarding edits.
+
+While sign-out is pending the editor locks. If sign-out fails, I can resume
+editing the same draft.
+
+**Delete note** opens a confirmation dialog showing the saved title.
+**Keep note** leaves the draft intact. **Delete permanently** removes the
+note and returns to the dashboard. I can retry a failed request without
+retyping my changes. If another session removed the note, I can still copy
+my unsaved changes before leaving the editor.
+
+The editor loads a fresh snapshot each time I open a note. It checks the
+session on an account mismatch or expiry, and the API checks the owner on
+every operation. I send `X-Expected-User-Id` for detail reads, edits and
+deletions. A different account receives 409 before a write can proceed.
+If someone saves after I open a note, deletion stops with 409 `NOTE_CHANGED`.
+I can copy my edits, choose **Cancel**, reopen the note and confirm deletion again.
+Concurrent saves to the same field use the last successful write.
+
+## How I create a note in module 9
+
+I choose **New note** from the dashboard to open `/notes/new`. I enter a
+title of 1–200 characters after trimming. The body is optional. Tiptap
+supports bold, italic, underline, strikethrough, level 2 and 3 headings,
+bulleted and numbered lists, quotes, undo and redo. Links and media are
+disabled to match the server’s HTML policy. The 50,000-character body
+limit includes formatting markup. The API also limits JSON to 100 KB.
+
+**Save note** fetches a CSRF token, sends the original account ID and
+prevents a second submission while the request is pending. On success I
+return to the first page of the refreshed dashboard in my selected view.
+If a save fails I can correct the draft or retry. I never automatically
+resend a write. If I lose the connection after sending a request, I can
+check the dashboard in another tab before retrying to avoid a duplicate.
+
+**Cancel** returns to the page I came from. I confirm before discarding
+changes when cancelling, navigating back or signing out. The browser can
+also warn me before I reload or leave. My unsaved draft lives only in the
+editor and does not survive a reload, session expiry or account change.
+
 ## How I use the module 8 notes dashboard
 
 I open `/notes` after signing in. I see up to six notes per page, most recently
@@ -238,9 +349,8 @@ place, for example `/notes?page=2&view=list`. I can retry failed requests or
 return to the first page if a later page becomes empty. Titles and previews
 are displayed as plain text, with dates in my local time zone.
 
-The New note and Edit links open previews of the upcoming editor routes.
-I can return to the same dashboard page without saving any changes. Creating
-and editing notes in the browser are planned for modules 9 and 10.
+I use New note to start a draft or Edit to open an existing note. Both
+routes use the same rich text editor.
 
 The dashboard sends `X-Expected-User-Id` with the list request. A different
 signed-in account returns 409 and triggers a session check before showing
@@ -360,15 +470,19 @@ I use the same header for logout and other state-changing requests. A missing,
 expired or mismatched token returns 403 `INVALID_CSRF`. I fetch a new token and check the
 signed-in account before retrying. I never automatically replay a draft
 under a different account. Logout takes no body or an empty JSON object.
-For logout I send the displayed account’s `user.id` in `X-Expected-User-Id`.
+For logout I fetch a token from `GET /api/auth/logout/csrf` and send it in
+`X-CSRF-Token` alongside the displayed account’s `user.id` in `X-Expected-User-Id`.
+This token only works for logout. An existing general session token also works.
 If another tab switched accounts, the API returns 409 `ACCOUNT_CHANGED`
 without revoking the new session. The workspace rechecks the current account
 and waits for me to choose whether to sign out.
 
 I allow 20 combined registration and login attempts per client IP in 15 minutes,
 including successful requests. I allow 60 anonymous token requests per
-IP per 15 minutes. Each signed-in session has its own 60 requests per 15
-minutes so anonymous traffic cannot use up my token budget for logout. A 429 `RATE_LIMITED` response includes `Retry-After` in seconds.
+IP per 15 minutes. Each signed-in session has 60 general token requests
+and 10 separate logout token requests per 15 minutes. Saving notes cannot
+use up the logout allowance. A 429 `RATE_LIMITED` response includes
+`Retry-After` in seconds.
 The counters are local to one server process and reset on restart. A deployment
 with multiple API instances needs a shared rate-limit store.
 
@@ -395,7 +509,14 @@ saving. The server always assigns ownership from the authenticated session.
 | DELETE `/api/notes/:id`             | None                                                                        | 204 with no body                                  |
 
 I replace `:id` with the 24-digit hexadecimal `note.id` returned by POST.
-A detail response includes `id`, `title`, `contentHtml`, `createdAt` and
+For DELETE I send the original detail response’s `revision` in the
+`X-Expected-Revision` header. This opaque string identifies the saved content,
+timestamp and write counter. I reopen any editor that still has a numeric
+revision before confirming deletion. When deploying or rolling back, I route
+DELETE only to servers that validate the snapshot, or disable DELETE until
+they are available. Older saves that bypass the counter still invalidate the
+snapshot if they change the title, body or update time. Missing or invalid
+revisions return 400. A detail response includes `id`, `revision`, `title`, `contentHtml`, `createdAt` and
 `updatedAt`. List items replace the HTML with a plain-text `preview` of up to
 160 Unicode code points. I render titles and previews as text. The server
 takes ownership from the session and returns 404 `NOT_FOUND` for both
@@ -451,7 +572,7 @@ method returns a password hash for the authentication service. I never
 send that result directly to the browser or a logger. I hash passwords in the authentication service before creating a user.
 
 `createNoteRepository()` supports `create(ownerId, input)`, `list(ownerId, options)`,
-`get(ownerId, id)`, `update(ownerId, id, input)`, and `delete(ownerId, id)`.
+`get(ownerId, id)`, `update(ownerId, id, input)`, and `delete(ownerId, id, revision)`.
 I require the owner argument for every operation. My API takes it
 from the authenticated session. I validate IDs as 24-character hexadecimal
 strings and reject operators, unexpected fields, empty updates, and ownership

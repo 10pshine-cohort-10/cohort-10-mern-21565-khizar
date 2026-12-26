@@ -318,6 +318,29 @@ describe('Authentication API', function () {
     }
   });
 
+  it('withholds a CSRF token when the store fails and allows a fresh request', async () => {
+    const write = mock.method(
+      MongoStore.prototype,
+      'set',
+      /** @type {typeof MongoStore.prototype.set} */
+      (
+        (_id, _data, callback) => {
+          callback?.(new Error('private-store-error'));
+        }
+      ),
+    );
+    try {
+      const failed = await request(app).get('/api/auth/csrf').expect(503);
+      expect(failed.body.error.code).to.equal('DATABASE_UNAVAILABLE');
+      expect(failed.body).not.to.have.property('csrfToken');
+      expect(failed.headers).not.to.have.property('set-cookie');
+      expect(logs).not.to.include('private-store-error');
+    } finally {
+      write.mock.restore();
+    }
+    await csrf();
+  });
+
   it('removes a partially saved session without issuing a cookie or retrying', async () => {
     try {
       await register();
@@ -511,6 +534,44 @@ describe('Authentication API', function () {
       await request(app).get('/api/auth/me').set('Cookie', cookie).expect(401);
     } catch (error) {
       throw testFailure('Token recovery failed', error);
+    }
+  });
+
+  it('keeps logout available after the session token quota runs out', async () => {
+    try {
+      await request(app).get('/api/auth/logout/csrf').expect(401);
+      const registered = await register();
+      const cookie = await login();
+      for (let i = 0; i < 60; i++) await csrf(cookie);
+      await request(app)
+        .get('/api/auth/csrf')
+        .set('Cookie', cookie)
+        .expect(429);
+      /** @type {import('./types.js').TestResponse<{csrfToken:string}>} */
+      const result = await request(app)
+        .get('/api/auth/logout/csrf')
+        .set('Cookie', cookie)
+        .expect('Cache-Control', 'no-store')
+        .expect(200);
+      const authHeaders = {
+        Cookie: cookie,
+        'X-CSRF-Token': result.body.csrfToken,
+        'X-Expected-User-Id': registered.body.user.id,
+      };
+      await request(app)
+        .post('/api/notes')
+        .set(authHeaders)
+        .send({ title: 'Forbidden' })
+        .expect(403);
+      await request(app)
+        .post('/api/auth/logout')
+        .set(authHeaders)
+        .set('X-Expected-User-Id', '000000000000000000000000')
+        .expect(409);
+      await request(app).post('/api/auth/logout').set(authHeaders).expect(204);
+      await request(app).get('/api/auth/me').set('Cookie', cookie).expect(401);
+    } catch (error) {
+      throw testFailure('Logout token isolation failed', error);
     }
   });
 
