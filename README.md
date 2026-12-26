@@ -11,7 +11,8 @@ signup and protected workspace screens in module 7 on `feat/auth-ui`.
 I added the module 8 dashboard on `feat/notes-dashboard` and the module 9
 rich text editor on `feat/note-editor`. I added editing and deletion in
 module 10 on `feat/note-edit-delete`. Module 11 improves responsive layouts
-and keyboard accessibility on `feat/ui-polish`.
+and keyboard accessibility on `feat/ui-polish`. Module 12 adds integration tests,
+coverage and GitHub Actions on `ci/tests-and-checks`.
 
 ## What I have implemented
 
@@ -91,6 +92,7 @@ I never place credentials, database connection strings, or session secrets in
 | `npm run build`        | I build the frontend into `client/dist`.                              |
 | `npm run preview`      | I preview the built frontend on port 4173.                            |
 | `npm test`             | I run backend and frontend tests.                                     |
+| `npm run coverage`     | I run both suites and write separate LCOV reports.                    |
 | `npm run lint`         | I check JavaScript and TypeScript with ESLint.                        |
 | `npm run format:check` | I check formatting without changing files.                            |
 | `npm run format`       | I format project files without touching CodeRabbit configuration.     |
@@ -116,15 +118,60 @@ I expect passing tests, lint, formatting, and build checks. I test failure paths
 with injected test routes; I do not expose deliberate crash endpoints in the app.
 I use child processes to verify fatal failures and SIGTERM shutdown independently.
 
-### My browser check
+### Module 12 coverage and CI
+
+I run these commands from the repository root with the Node version in `.nvmrc`.
 
 ```bash
-npm run dev
+npm ci --no-audit
+npm run lint
+npm run format:check
+npm run typecheck
+npm run coverage
+npm run build
+npm audit --omit=dev --audit-level=high
+npm audit --audit-level=critical
 ```
 
-I open <http://127.0.0.1:5173> and check the sign-in and signup screens at desktop
-and mobile widths. I check the browser console for errors. I can inspect the
-production bundle with `npm run build` followed by `npm run preview`.
+The server uses c8 and the client uses Jest with V8 coverage. I can run either
+suite with `npm run coverage --workspace server` or `npm run coverage --workspace client`.
+I read the terminal tables for uncovered lines. The reports are
+`server/coverage/lcov.info` and `client/coverage/lcov.info`. Each report uses
+source paths relative to its workspace. Both include source files the tests
+never import. The browser checklist covers the real client entry point,
+formatting controls and browser session cookies that component tests can miss.
+
+The **Project checks** workflow runs on pull requests, pushes to `main` and
+`ci/tests-and-checks`, and manual dispatch. It uses an isolated MongoDB 8.0
+service with a dynamically assigned port and the test database safeguards
+described below. Tests generate their own session secret. Fork PRs use the
+`pull_request` event, read-only repository access and no saved checkout credentials.
+I download **coverage** from the run summary within 14 days and check both reports.
+
+Production advisories rated high or critical fail the build. The full audit
+also reports development advisories and fails on critical findings. I review
+high findings in the test tools separately, including the
+[parse5 advisory](https://github.com/advisories/GHSA-wp8c-jm64-5g84) affecting
+the Jest browser environment.
+
+### My browser acceptance checklist
+
+I start a local development database and run `npm run dev`. I open
+<http://127.0.0.1:5173> at desktop and mobile widths with the real API.
+
+- [ ] Register, sign in and reload. Check that the same account stays signed in.
+- [ ] Create a note using the keyboard, apply bold and a list, then save.
+      Check the plain-text preview in grid and list views and reopen the note
+      to verify formatting persisted.
+- [ ] Edit the title, go offline and try to save. Confirm the draft remains.
+      Reconnect, retry once and reload to verify the saved change.
+- [ ] In a separate browser profile, sign in as another user. Check that the
+      first user's note is absent and its edit URL reveals no content.
+- [ ] Open the same note in two tabs. Save in one and attempt deletion in the
+      older tab. Check that deletion stops. Reopen the latest version, cancel
+      the dialog with Escape, then confirm deletion and reload the dashboard.
+- [ ] Sign out, go back and refresh. Confirm the sign-in screen protects the
+      workspace and the console shows no unexpected errors.
 
 ### My health and request-ID checks
 

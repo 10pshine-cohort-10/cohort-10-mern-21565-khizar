@@ -1,3 +1,4 @@
+import { mock } from 'node:test';
 import { createServer } from 'node:net';
 import { once } from 'node:events';
 import { runServer } from './helpers/server-process.js';
@@ -146,6 +147,37 @@ describe('MongoDB persistence and repositories', function () {
       await notes.delete(alice, original.id, fresh.revision);
     } catch (error) {
       throw new Error('Legacy writer protection failed', { cause: error });
+    }
+  });
+
+  it('preserves a write that arrives between revision validation and the atomic delete', async () => {
+    const note = await notes.create(alice, { title: 'Original' });
+    const collection = fixture.database.models.Note.collection;
+    const remove = collection.deleteOne.bind(collection);
+    // Interleave a real legacy update at the driver boundary without a timing dependency.
+    /** @type {typeof remove} */
+    const saveFirst = async (filter, options) => {
+      try {
+        await collection.updateOne(
+          { _id: new mongoose.Types.ObjectId(note.id) },
+          { $set: { contentHtml: 'Saved during deletion' } },
+        );
+        return await remove(filter, options);
+      } catch (error) {
+        throw new Error('Interleaved write failed', { cause: error });
+      }
+    };
+    const deletion = mock.method(collection, 'deleteOne', saveFirst);
+    try {
+      await rejectsWith(
+        notes.delete(alice, note.id, note.revision),
+        'NOTE_CHANGED',
+      );
+      expect((await notes.get(alice, note.id)).contentHtml).to.equal(
+        'Saved during deletion',
+      );
+    } finally {
+      deletion.mock.restore();
     }
   });
 

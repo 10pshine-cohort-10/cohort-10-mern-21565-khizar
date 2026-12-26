@@ -622,3 +622,129 @@ it('rechecks expired authentication before returning to login', async () => {
     throw new Error('Session expiry handling failed', { cause: error });
   }
 });
+
+it('requires a fresh review and confirmation after a conflicting delete, then clears the workspace on logout', async () => {
+  try {
+    const latest = {
+      ...note,
+      title: 'Revised elsewhere',
+      revision: 'b'.repeat(64),
+    };
+    const page = (item: typeof note) => response({ ...empty, items: [item] });
+    fetchMock
+      .mockResolvedValueOnce(page(note))
+      .mockResolvedValueOnce(detail)
+      .mockResolvedValueOnce(csrf)
+      .mockResolvedValueOnce(response({ error: { code: 'NOTE_CHANGED' } }, 409))
+      .mockResolvedValueOnce(page(latest))
+      .mockResolvedValueOnce(
+        response({ note: { ...latest, contentHtml: '<p>New text</p>' } }),
+      )
+      .mockResolvedValueOnce(csrf)
+      .mockResolvedValueOnce(response(undefined, 204))
+      .mockResolvedValueOnce(response(empty))
+      .mockResolvedValueOnce(csrf)
+      .mockResolvedValueOnce(response(undefined, 204));
+
+    const user = open();
+    const deletes = () =>
+      fetchMock.mock.calls.filter(
+        ([, options]) => options?.method === 'DELETE',
+      );
+    await user.click(
+      await screen.findByRole('link', { name: 'Edit ' + note.title }),
+    );
+    await user.click(
+      await screen.findByRole('button', { name: 'Delete note' }),
+    );
+    await user.click(
+      await screen.findByRole('button', { name: 'Delete permanently' }),
+    );
+    expect((await screen.findByRole('alert')).textContent).toContain('reopen');
+    await user.click(await screen.findByRole('button', { name: 'Cancel' }));
+    await user.click(
+      await screen.findByRole('link', { name: 'Edit ' + latest.title }),
+    );
+    await screen.findByText('New text');
+    await user.click(
+      await screen.findByRole('button', { name: 'Delete note' }),
+    );
+    expect((await screen.findByRole('dialog')).textContent).toContain(
+      latest.title,
+    );
+    expect(deletes()).toHaveLength(1);
+    await user.click(
+      await screen.findByRole('button', { name: 'Delete permanently' }),
+    );
+    await screen.findByText('No notes yet');
+    expect(deletes().map(([, options]) => options?.headers)).toEqual(
+      [note, latest].map(({ revision }) =>
+        expect.objectContaining({ 'X-Expected-Revision': revision }),
+      ),
+    );
+    await user.click(screen.getByRole('button', { name: 'Sign out' }));
+    await screen.findByLabelText('Password');
+    expect(
+      client.getQueriesData({ queryKey: noteKeys.all(account.id) }),
+    ).toHaveLength(0);
+  } catch (error) {
+    throw new Error('Conflict and logout journey failed', { cause: error });
+  }
+});
+
+it('refuses a mismatched note response and retries the requested ID without showing other content', async () => {
+  try {
+    fetchMock
+      .mockResolvedValueOnce(
+        response({
+          note: {
+            ...note,
+            id: '2'.repeat(24),
+            contentHtml: '<p>Unexpected private text</p>',
+          },
+        }),
+      )
+      .mockResolvedValueOnce(detail);
+    const user = open(editPath);
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+    expect(screen.queryByText('Unexpected private text')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Delete note' })).toBeNull();
+    await user.click(retry);
+    await screen.findByDisplayValue(note.title);
+    expect(fetchMock.mock.calls.slice(1).map(([url]) => url)).toEqual(
+      Array(2).fill('/api/notes/' + note.id),
+    );
+  } catch (error) {
+    throw new Error('Detail recovery failed', { cause: error });
+  }
+});
+
+it('avoids a write for whitespace-only edits and saves the corrected title on retry', async () => {
+  try {
+    fetchMock
+      .mockResolvedValueOnce(detail)
+      .mockResolvedValueOnce(csrf)
+      .mockResolvedValueOnce(response({ note: { id: note.id } }))
+      .mockResolvedValueOnce(
+        response({ ...empty, items: [{ ...note, title: 'Corrected' }] }),
+      );
+    const user = open(editPath);
+    const title = await screen.findByDisplayValue(note.title);
+    await user.type(title, '  ');
+    const save = screen.getByRole('button', { name: 'Save changes' });
+    await user.click(save);
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      'no changes',
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await user.clear(title);
+    await user.type(title, 'Corrected');
+    await user.click(save);
+    await screen.findByText('Corrected');
+    expect(fetchMock.mock.calls[3][1]?.body).toBe(
+      JSON.stringify({ title: 'Corrected' }),
+    );
+  } catch (error) {
+    throw new Error('No-op edit recovery failed', { cause: error });
+  }
+});

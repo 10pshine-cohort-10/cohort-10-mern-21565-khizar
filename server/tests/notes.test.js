@@ -3,6 +3,7 @@ import { Writable } from 'node:stream';
 import { expect } from 'chai';
 import request from 'supertest';
 import { createApp } from '../src/app.js';
+import { createDatabase } from '../src/config/database.js';
 import { createLogger } from '../src/config/logger.js';
 import { createAuthRouter } from '../src/routes/auth.js';
 import { createNoteService } from '../src/services/notes.js';
@@ -62,6 +63,10 @@ describe('Private notes API', function () {
   let alice;
   /** @type {Headers} */
   let bob;
+  const config = /** @type {const} */ ({
+    NODE_ENV: 'test',
+    SESSION_SECRET: randomBytes(32).toString('hex'),
+  });
   let logs = '';
   const logger = createLogger({
     destination: new Writable({
@@ -112,10 +117,7 @@ describe('Private notes API', function () {
   before(async () => {
     try {
       fixture = await setupDatabase();
-      const routes = await createAuthRouter(fixture.database, {
-        NODE_ENV: 'test',
-        SESSION_SECRET: randomBytes(32).toString('hex'),
-      });
+      const routes = await createAuthRouter(fixture.database, config);
       app = createApp({ logger, routes });
       alice = await signIn('alice');
       bob = await signIn('bob');
@@ -127,6 +129,89 @@ describe('Private notes API', function () {
   after(() => fixture?.cleanup());
 
   const base = '/api/notes';
+  it('persists a private note across API instances and revokes the session on logout', async () => {
+    const second = createDatabase(logger);
+    try {
+      const owner = await signIn('journey');
+      const created = await request(app)
+        .post(base)
+        .set(owner)
+        .send({
+          title: 'Journal',
+          contentHtml:
+            '<p onclick="bad()">My <strong>entry</strong></p><script>bad()</script>',
+        })
+        .expect(201);
+      const path = base + '/' + created.body.note.id;
+      const clean = '<p>My <strong>entry</strong></p>';
+      expect(created.body.note.contentHtml).to.equal(clean);
+
+      await second.connect(fixture.uri);
+      const other = createApp({
+        logger,
+        routes: await createAuthRouter(second, config),
+      });
+      await request(other).get(path).set(owner).expect(200, created.body);
+      const list = await request(other).get(base).set(owner).expect(200);
+      expect(list.body.items).to.have.length(1);
+      expect(list.body.items[0].preview).to.equal('My entry');
+      const privateList = await request(other).get(base).set(bob).expect(200);
+      expect(privateList.body.items).to.deep.equal([]);
+      await request(other)
+        .patch(path)
+        .set(bob)
+        .send({ title: 'Wrong owner' })
+        .expect(404);
+      await request(other)
+        .delete(path)
+        .set(bob)
+        .set('X-Expected-Revision', created.body.note.revision)
+        .expect(404);
+
+      const updated = await request(other)
+        .patch(path)
+        .set(owner)
+        .send({
+          title: 'Edited',
+          contentHtml: '<img src=x><em onclick="bad()">Saved</em>',
+        })
+        .expect(200);
+      const stored = await fixture.database.models.Note.findById(
+        created.body.note.id,
+      ).exec();
+      expect(stored?.contentHtml).to.equal('<em>Saved</em>');
+      await request(app)
+        .delete(path)
+        .set(owner)
+        .set('X-Expected-Revision', created.body.note.revision)
+        .expect(409);
+      await request(app).get(path).set(owner).expect(200, updated.body);
+      await request(app)
+        .delete(path)
+        .set(owner)
+        .set('X-Expected-Revision', updated.body.note.revision)
+        .expect(204);
+      await request(other).get(path).set(owner).expect(404);
+
+      const token = await request(other)
+        .get('/api/auth/logout/csrf')
+        .set(owner)
+        .expect(200);
+      await request(other)
+        .post('/api/auth/logout')
+        .set(owner)
+        .set('X-CSRF-Token', token.body.csrfToken)
+        .expect(204);
+      await request(app).get(base).set(owner).expect(401);
+      await request(app).get('/api/auth/me').set(owner).expect(401);
+      await request(app).get('/api/auth/me').set(bob).expect(200);
+    } catch (error) {
+      throw new Error('Cross-instance notes journey failed', { cause: error });
+    } finally {
+      await second.disconnect();
+    }
+  });
+
   it('does not revoke the current session for a missing or stale logout identity', async () => {
     try {
       const current = {
