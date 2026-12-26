@@ -1,7 +1,14 @@
-import { useEffect, useRef } from 'react';
+import { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link, useParams, useSearchParams } from 'react-router';
-import { Alert, Button, CircularProgress } from '@mui/material';
+import {
+  Link,
+  useLocation,
+  useNavigationType,
+  useSearchParams,
+} from 'react-router';
+import { Alert, Button } from '@mui/material';
+import Loading from './Loading';
+import PageHeading from './PageHeading';
 import { ApiError, listNotes, noteKeys, type NoteSummary } from './api';
 
 const date = new Intl.DateTimeFormat(undefined, {
@@ -37,8 +44,8 @@ function NoteCard({ note, search }: { note: NoteSummary; search: string }) {
         <Link
           className="edit"
           to={'/notes/' + note.id + '/edit' + search}
-          aria-label={'Edit ' + note.title + ' (coming soon)'}
-          title="Edit note · Coming soon"
+          aria-label={'Edit ' + note.title}
+          title="Edit note"
         >
           <svg
             viewBox="0 0 24 24"
@@ -81,10 +88,11 @@ export default function Dashboard({
   const page = pageNumber(params);
   const list = params.get('view') === 'list';
   const search = locationFor(page, list);
-  const heading = useRef<HTMLHeadingElement>(null);
+  const location = useLocation();
+  const operation =
+    useNavigationType() === 'REPLACE' ? location.state?.noteAction : null;
   function goToPage(target: number) {
     setParams(locationFor(target, list));
-    heading.current?.focus();
   }
   const notes = useQuery({
     queryKey: noteKeys.page(userId, page),
@@ -102,16 +110,18 @@ export default function Dashboard({
   return (
     <section className="dashboard" aria-labelledby="dashboard-title">
       <div className="dashboard-top">
-        <h1 ref={heading} tabIndex={-1} id="dashboard-title">
-          My notes
-        </h1>
-        <Button
-          component={Link}
-          variant="contained"
-          to={'/notes/new' + search}
-          aria-label="New note (coming soon)"
-          title="New note · Coming soon"
+        <PageHeading
+          key={page}
+          id="dashboard-title"
+          describedBy={
+            operation === 'save' || operation === 'delete'
+              ? 'note-result'
+              : undefined
+          }
         >
+          My notes
+        </PageHeading>
+        <Button component={Link} variant="contained" to={'/notes/new' + search}>
           <svg
             width="19"
             height="19"
@@ -125,11 +135,13 @@ export default function Dashboard({
           New note
         </Button>
       </div>
+      {(operation === 'save' || operation === 'delete') && (
+        <Alert id="note-result" severity="success" role="status">
+          {operation === 'delete' ? 'Note deleted.' : 'Note saved.'}
+        </Alert>
+      )}
       {notes.isPending ? (
-        <div className="notes-state" role="status">
-          <CircularProgress size={30} aria-label="Loading my notes" />
-          Loading my notes…
-        </div>
+        <Loading label="Loading my notes" />
       ) : notes.isError ? (
         <Alert
           severity="error"
@@ -209,7 +221,7 @@ export default function Dashboard({
               <img src="/journal.svg" alt="" width="196" />
               <h2>{page === 1 ? 'No notes yet' : 'No notes on this page'}</h2>
               {page === 1 ? (
-                <p>My notes will appear here once the editor is available.</p>
+                <p>I can start by creating my first note.</p>
               ) : (
                 <Link to={'/notes' + locationFor(1, list)}>
                   Back to the first page
@@ -233,27 +245,6 @@ export default function Dashboard({
           )}
         </>
       )}
-      <p className="editor-hint">The note editor is coming soon.</p>
-    </section>
-  );
-}
-
-export function EditorPreview() {
-  const { id } = useParams();
-  const [params] = useSearchParams();
-  return (
-    <section className="notes-state">
-      <img src="/journal.svg" alt="" width="172" />
-      <h1>{id ? 'Edit note' : 'New note'}</h1>
-      <p>The editor is coming soon. I can browse my notes in the meantime.</p>
-      <Link
-        to={
-          '/notes' +
-          locationFor(pageNumber(params), params.get('view') === 'list')
-        }
-      >
-        Back to my notes
-      </Link>
     </section>
   );
 }

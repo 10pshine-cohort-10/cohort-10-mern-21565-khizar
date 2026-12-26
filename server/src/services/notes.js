@@ -60,9 +60,16 @@ function preview(html) {
 /** @typedef {ReturnType<typeof import('../repositories/notes.js').createNoteRepository>} Notes */
 
 /** @param {Awaited<ReturnType<Notes['get']>>} note */
-function detail({ id, title, contentHtml, createdAt, updatedAt }) {
+function detail({ id, revision, title, contentHtml, createdAt, updatedAt }) {
   // Older records may predate the API's rich text policy.
-  return { id, title, contentHtml: clean(contentHtml), createdAt, updatedAt };
+  return {
+    id,
+    revision,
+    title,
+    contentHtml: clean(contentHtml),
+    createdAt,
+    updatedAt,
+  };
 }
 
 /** @param {Notes} notes */
@@ -101,9 +108,9 @@ export function createNoteService(notes) {
         changes.contentHtml = clean(changes.contentHtml);
       return notes.update(owner, id, changes).then(detail);
     },
-    /** @param {string} owner @param {string} id */
-    delete(owner, id) {
-      return notes.delete(owner, id);
+    /** @param {string} owner @param {string} id @param {string} revision */
+    delete(owner, id, revision) {
+      return notes.delete(owner, id, revision);
     },
   };
 }

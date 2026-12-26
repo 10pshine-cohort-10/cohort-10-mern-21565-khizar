@@ -1,0 +1,79 @@
+services:
+  mongo:
+    image: mongo:8.0@sha256:409c6c0c62512e19f2b24460e17d5114ed147d555ef4b782d72c902cb816c81c
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?Generate the root .env first}
+      NOTES_DB_PASSWORD: ${NOTES_DB_PASSWORD:?Generate the root .env first}
+    volumes:
+      - notes-data:/data/db
+      - ./deploy/init-mongo.js:/docker-entrypoint-initdb.d/notes.js:ro
+    networks: [storage]
+    healthcheck:
+      test:
+        - CMD
+        - mongosh
+        - --quiet
+        - --eval
+        - "const notes = db.getSiblingDB('my_notes'); notes.auth('notes', process.env.NOTES_DB_PASSWORD); notes.getCollection('notes').countDocuments({}, {limit: 1}); quit(0);"
+      interval: 10s
+      timeout: 6s
+      retries: 10
+      start_period: 15s
+  api:
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+    environment:
+      NODE_ENV: development
+      # Trust only the proxy that replaces inbound forwarding headers.
+      TRUSTED_PROXY_IP: '${NOTES_WEB_PREFIX:-172.28.13}.10'
+      CLIENT_ORIGIN: http://127.0.0.1:${NOTES_PORT:-8080}
+      SESSION_SECRET: ${SESSION_SECRET:?Generate the root .env first}
+      MONGODB_URI: mongodb://notes:${NOTES_DB_PASSWORD:?Generate the root .env first}@mongo:27017/my_notes?authSource=my_notes
+    depends_on:
+      mongo:
+        condition: service_healthy
+    networks: [web, storage]
+    stop_grace_period: 15s
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3000/api/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+  frontend:
+    build:
+      context: .
+      dockerfile: client/Dockerfile
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - '127.0.0.1:${NOTES_PORT:-8080}:8080'
+    networks:
+      web:
+        ipv4_address: '${NOTES_WEB_PREFIX:-172.28.13}.10'
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          'wget -qO /dev/null http://127.0.0.1:8080/ && wget -qO /dev/null http://127.0.0.1:8080/api/ready',
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+networks:
+  web:
+    ipam:
+      config:
+        - subnet: '${NOTES_WEB_PREFIX:-172.28.13}.0/24'
+  storage:
+    internal: true
+volumes:
+  notes-data:

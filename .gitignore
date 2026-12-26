@@ -21,3 +21,6 @@ Thumbs.db
 .agents/
 .codex/
 .aws/
+
+# Local analysis
+.scannerwork/
