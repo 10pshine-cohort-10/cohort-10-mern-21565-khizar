@@ -256,6 +256,9 @@ title, the formatted body or both. **Save changes** sends only the fields
 I changed and returns me to the most recently updated notes. **Cancel**
 returns to my previous page and layout. I confirm before discarding edits.
 
+While sign-out is pending the editor locks. If sign-out fails, I can resume
+editing the same draft.
+
 **Delete note** opens a confirmation dialog showing the saved title.
 **Keep note** leaves the draft intact. **Delete permanently** removes the
 note and returns to the dashboard. I can retry a failed request without
@@ -460,7 +463,12 @@ saving. The server always assigns ownership from the authenticated session.
 
 I replace `:id` with the 24-digit hexadecimal `note.id` returned by POST.
 For DELETE I send the original detail response’s `revision` in the
-`X-Expected-Revision` header. Each save increments it. Missing or invalid
+`X-Expected-Revision` header. This opaque string identifies the saved content,
+timestamp and write counter. I reopen any editor that still has a numeric
+revision before confirming deletion. When deploying or rolling back, I route
+DELETE only to servers that validate the snapshot, or disable DELETE until
+they are available. Older saves that bypass the counter still invalidate the
+snapshot if they change the title, body or update time. Missing or invalid
 revisions return 400. A detail response includes `id`, `revision`, `title`, `contentHtml`, `createdAt` and
 `updatedAt`. List items replace the HTML with a plain-text `preview` of up to
 160 Unicode code points. I render titles and previews as text. The server

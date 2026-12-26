@@ -6,17 +6,20 @@ export default function Account({
   user,
   onExit,
   canExit,
+  busy,
+  setBusy,
   onAccountChange,
 }: {
   user: User;
+  busy: boolean;
+  setBusy: (busy: boolean) => void;
   onAccountChange: () => void;
   canExit: () => boolean;
   onExit: (notice: string) => void;
 }) {
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   async function logout() {
-    if (!canExit()) return;
+    if (busy || !canExit()) return;
     setBusy(true);
     try {
       await submitAuth('logout', user.id);

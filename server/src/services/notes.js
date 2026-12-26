@@ -108,7 +108,7 @@ export function createNoteService(notes) {
         changes.contentHtml = clean(changes.contentHtml);
       return notes.update(owner, id, changes).then(detail);
     },
-    /** @param {string} owner @param {string} id @param {number} revision */
+    /** @param {string} owner @param {string} id @param {string} revision */
     delete(owner, id, revision) {
       return notes.delete(owner, id, revision);
     },

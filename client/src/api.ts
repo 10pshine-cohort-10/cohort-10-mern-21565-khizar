@@ -143,7 +143,7 @@ export type Draft = z.infer<typeof draftSchema>;
 const noteId = z.string().regex(/^[a-f0-9]{24}$/i);
 const storedNote = z.object({
   id: noteId,
-  revision: z.int().nonnegative(),
+  revision: z.string().regex(/^[a-f0-9]{64}$/),
   title: z.string(),
   contentHtml: z.string(),
 });
@@ -165,7 +165,7 @@ export function getNote(owner: string, id: string, signal: AbortSignal) {
 type NoteWrite =
   | { method: 'POST'; body: Draft }
   | { method: 'PATCH'; id: string; body: Partial<Draft> }
-  | { method: 'DELETE'; id: string; revision: number };
+  | { method: 'DELETE'; id: string; revision: string };
 
 export function writeNote(
   owner: string,
@@ -184,7 +184,7 @@ export function writeNote(
           'X-CSRF-Token': csrfResponse.parse(data).csrfToken,
           'X-Expected-User-Id': owner,
           ...(write.method === 'DELETE'
-            ? { 'X-Expected-Revision': String(write.revision) }
+            ? { 'X-Expected-Revision': write.revision }
             : {}),
         },
         body:

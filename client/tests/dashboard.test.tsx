@@ -12,7 +12,7 @@ const account = { id: 'abc', displayName: 'Jamie', email: 'jamie@example.com' };
 const note = {
   id: '1'.repeat(24),
   title: 'Weekly plan',
-  revision: 7,
+  revision: 'a'.repeat(64),
   preview: '<img src=x onerror=alert(1)>',
   createdAt: '2026-10-01T09:00:00.000Z',
   updatedAt: '2026-10-10T10:00:00.000Z',
@@ -368,6 +368,46 @@ const detail = response({
 const csrf = response({ csrfToken: 'fresh' });
 const missing = response({ error: { code: 'NOT_FOUND' } }, 404);
 
+it('locks the editor throughout sign-out and restores the draft after failure', async () => {
+  const confirm = jest.spyOn(window, 'confirm').mockReturnValue(true);
+  try {
+    let finish: (value: Response) => void = () => {};
+    fetchMock
+      .mockResolvedValueOnce(detail)
+      .mockResolvedValueOnce(csrf)
+      .mockReturnValueOnce(
+        new Promise<Response>((resolve) => {
+          finish = resolve;
+        }),
+      );
+    const user = open(editPath);
+    const title = await screen.findByDisplayValue(note.title);
+    const body = screen.getByRole('textbox', { name: 'Note body' });
+    await user.type(title, ' draft');
+    await user.click(screen.getByRole('button', { name: 'Sign out' }));
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(title.hasAttribute('disabled')).toBe(true);
+    expect(body.getAttribute('contenteditable')).toBe('false');
+    for (const name of ['Save changes', 'Delete note', 'Bold']) {
+      expect(
+        screen.getByRole('button', { name }).hasAttribute('disabled'),
+      ).toBe(true);
+    }
+    await user.type(title, ' lost');
+    finish(response({ error: { code: 'RATE_LIMITED' } }, 429));
+    await screen.findByRole('alert');
+    expect(screen.getByDisplayValue(note.title + ' draft')).toBe(title);
+    expect(body.getAttribute('contenteditable')).toBe('true');
+    await user.type(title, ' resumed');
+    expect(screen.getByDisplayValue(note.title + ' draft resumed')).toBe(title);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  } catch (error) {
+    throw new Error('Editor sign-out lock failed', { cause: error });
+  } finally {
+    confirm.mockRestore();
+  }
+});
+
 it('loads formatting, retains failed edits and patches only the changed title', async () => {
   try {
     let finish: (value: Response) => void = () => {};
@@ -458,7 +498,9 @@ it('requires confirmation, permits cancellation and retries a failed deletion on
       expect.objectContaining({
         method: 'DELETE',
         body: undefined,
-        headers: expect.objectContaining({ 'X-Expected-Revision': '7' }),
+        headers: expect.objectContaining({
+          'X-Expected-Revision': note.revision,
+        }),
       }),
     ]);
     finish(response(undefined, 204));

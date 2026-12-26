@@ -1,4 +1,11 @@
-import { lazy, Suspense, useCallback, useEffect, useRef } from 'react';
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Navigate, Route, Routes } from 'react-router';
 import { Alert, Button } from '@mui/material';
@@ -14,6 +21,7 @@ type Session = { user: User | null; notice?: string };
 
 export default function App({ name = 'My Notes' }: { name?: string }) {
   const client = useQueryClient();
+  const [loggingOut, setLoggingOut] = useState(false);
   const leaveDraftRef = useRef<null | (() => boolean)>(null);
   const updates = useRef<BroadcastChannel | null>(null);
   const session = useQuery({
@@ -99,6 +107,8 @@ export default function App({ name = 'My Notes' }: { name?: string }) {
           <Account
             key={user.id}
             user={user}
+            busy={loggingOut}
+            setBusy={setLoggingOut}
             onAccountChange={refreshSession}
             canExit={() => leaveDraftRef.current?.() ?? true}
             onExit={(notice) => changeSession(null, notice)}
@@ -166,6 +176,7 @@ export default function App({ name = 'My Notes' }: { name?: string }) {
                             owner={user.id}
                             leaveDraftRef={leaveDraftRef}
                             onSessionChange={refreshSession}
+                            loggingOut={loggingOut}
                             sessionHidden={session.isError}
                           />
                         }

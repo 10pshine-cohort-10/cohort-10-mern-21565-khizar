@@ -33,6 +33,7 @@ type Props = {
   owner: string;
   leaveDraftRef: RefObject<null | (() => boolean)>;
   onSessionChange: () => void;
+  loggingOut: boolean;
   sessionHidden: boolean;
 };
 
@@ -95,6 +96,7 @@ function Composer({
   owner,
   leaveDraftRef,
   onSessionChange,
+  loggingOut,
   sessionHidden,
   initial,
 }: Props & { initial?: StoredNote }) {
@@ -112,6 +114,7 @@ function Composer({
   const [readOnly, setReadOnly] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [pending, setPending] = useState<'save' | 'delete' | null>(null);
+  const locked = loggingOut || !!pending;
   const sending = useRef<AbortController | null>(null);
   const saved = useRef(false);
   const dirty =
@@ -142,7 +145,14 @@ function Composer({
   }
 
   async function submit(action: 'save' | 'delete') {
-    if (sending.current || saved.current || sessionHidden || readOnly) return;
+    if (
+      sending.current ||
+      saved.current ||
+      loggingOut ||
+      sessionHidden ||
+      readOnly
+    )
+      return;
     let write: Parameters<typeof writeNote>[1];
     if (action === 'delete') {
       if (!original || !confirmDelete) return;
@@ -236,7 +246,7 @@ function Composer({
         <div className="compose-actions">
           <Button
             type="button"
-            disabled={!!pending}
+            disabled={locked}
             onClick={() => void navigate(dashboard, { replace: true })}
           >
             Cancel
@@ -244,7 +254,7 @@ function Composer({
           <Button
             type="submit"
             variant="contained"
-            disabled={!!pending || readOnly || (!!original && !dirty)}
+            disabled={locked || readOnly || (!!original && !dirty)}
           >
             {pending === 'save'
               ? 'Saving…'
@@ -270,7 +280,7 @@ function Composer({
             }
             value={title}
             required
-            disabled={!!pending}
+            disabled={locked}
             readOnly={readOnly}
             onChange={(event) => {
               setTitle(event.target.value);
@@ -282,7 +292,7 @@ function Composer({
         </div>
         <RichTextEditor
           initialHtml={original?.contentHtml}
-          disabled={!!pending || readOnly}
+          disabled={locked || readOnly}
           invalid={invalid === 'contentHtml'}
           onChange={(value) => {
             setHtml(value);
@@ -295,7 +305,7 @@ function Composer({
           <Button
             type="button"
             color="error"
-            disabled={!!pending || readOnly}
+            disabled={locked || readOnly}
             onClick={() => setConfirmDelete(true)}
           >
             <svg
@@ -325,7 +335,12 @@ function Composer({
         </div>
       </div>
       <Dialog
-        open={confirmDelete && !sessionHidden && blocker.state !== 'blocked'}
+        open={
+          confirmDelete &&
+          !loggingOut &&
+          !sessionHidden &&
+          blocker.state !== 'blocked'
+        }
         onClose={() => {
           if (!pending) setConfirmDelete(false);
         }}
@@ -343,7 +358,7 @@ function Composer({
         <DialogActions>
           <Button
             autoFocus
-            disabled={!!pending}
+            disabled={locked}
             onClick={() => setConfirmDelete(false)}
           >
             Keep note
@@ -351,7 +366,7 @@ function Composer({
           <Button
             variant="contained"
             color="error"
-            disabled={!!pending}
+            disabled={locked}
             onClick={() => void submit('delete')}
           >
             {pending ? 'Deleting…' : 'Delete permanently'}

@@ -3,11 +3,7 @@ import { AppError } from '../errors/app-error.js';
 import { objectId, pagination } from '../repositories/validation.js';
 
 const empty = z.strictObject({});
-const revision = z
-  .string()
-  .regex(/^(0|[1-9]\d*)$/)
-  .transform(Number)
-  .pipe(z.int().nonnegative());
+const revision = z.string().regex(/^[a-f0-9]{64}$/);
 const positive = z
   .string()
   .regex(/^[1-9]\d*$/)
