@@ -10,13 +10,16 @@ const userResponse = z.object({
 export type User = z.infer<typeof userResponse>['user'];
 const csrfResponse = z.object({ csrfToken: z.string().min(1) });
 const messages = {
-  ACCOUNT_CHANGED: 'My signed-in account changed. I haven’t signed out.',
+  ACCOUNT_CHANGED:
+    'My signed-in account changed. I need to check which account is active.',
   INVALID_CREDENTIALS: 'I couldn’t sign in with that email and password.',
   CONFLICT: 'I already have an account with this email. I can sign in instead.',
   RATE_LIMITED:
     'I’ve made too many requests. I can try again in a few minutes.',
   INVALID_CSRF: 'My security token changed. Please try again.',
   UNAUTHENTICATED: 'My session expired. I need to sign in again.',
+  PAYLOAD_TOO_LARGE:
+    'My note is too large. I need to shorten it before saving.',
   VALIDATION_ERROR: 'I need to check the details and try again.',
   UNAVAILABLE: 'I couldn’t reach My Notes. Please try again.',
 };
@@ -116,4 +119,36 @@ export function listNotes(owner: string, page: number, signal: AbortSignal) {
     signal,
     headers: { 'X-Expected-User-Id': owner },
   }).then((data) => notePage.parse(data));
+}
+
+export const draftSchema = z.object({
+  title: z
+    .string()
+    .trim()
+    .min(1, 'My note needs a title.')
+    .max(200, 'My title can have up to 200 characters.'),
+  contentHtml: z
+    .string()
+    .max(50000, 'My formatted note can have up to 50,000 characters.'),
+});
+export type Draft = z.infer<typeof draftSchema>;
+const createdNote = z.object({
+  note: z.object({ id: z.string().regex(/^[a-f0-9]{24}$/i) }),
+});
+
+export function createNote(owner: string, draft: Draft, signal: AbortSignal) {
+  return request('auth/csrf', { signal })
+    .then((data) =>
+      request('notes', {
+        method: 'POST',
+        signal,
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRF-Token': csrfResponse.parse(data).csrfToken,
+          'X-Expected-User-Id': owner,
+        },
+        body: JSON.stringify(draft),
+      }),
+    )
+    .then((data) => createdNote.parse(data).note);
 }

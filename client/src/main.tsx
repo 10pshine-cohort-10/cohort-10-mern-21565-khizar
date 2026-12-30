@@ -1,6 +1,6 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter } from 'react-router';
+import { createBrowserRouter, RouterProvider } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider, createTheme } from '@mui/material/styles';
 import App from './App';
@@ -20,13 +20,14 @@ const theme = createTheme({
 });
 const name = import.meta.env.VITE_APP_NAME || 'My Notes';
 document.title = name;
+const router = createBrowserRouter([
+  { path: '*', element: <App name={name} /> },
+]);
 createRoot(root).render(
   <StrictMode>
     <ThemeProvider theme={theme}>
       <QueryClientProvider client={client}>
-        <BrowserRouter>
-          <App name={name} />
-        </BrowserRouter>
+        <RouterProvider router={router} />
       </QueryClientProvider>
     </ThemeProvider>
   </StrictMode>,

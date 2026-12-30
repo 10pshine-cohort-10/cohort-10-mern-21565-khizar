@@ -5,15 +5,18 @@ import { ApiError, feedback, submitAuth, type User } from './api';
 export default function Account({
   user,
   onExit,
+  canExit,
   onAccountChange,
 }: {
   user: User;
   onAccountChange: () => void;
+  canExit: () => boolean;
   onExit: (notice: string) => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   async function logout() {
+    if (!canExit()) return;
     setBusy(true);
     try {
       await submitAuth('logout', user.id);

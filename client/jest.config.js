@@ -1,6 +1,6 @@
 /** @type {import('jest').Config} */
 export default {
-  testEnvironment: 'jsdom',
+  testEnvironment: '<rootDir>/tests/environment.js',
   setupFiles: ['<rootDir>/tests/setup.ts'],
   transform: {
     '^.+\\.tsx?$': [
