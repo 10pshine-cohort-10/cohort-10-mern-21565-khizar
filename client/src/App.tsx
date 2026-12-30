@@ -1,7 +1,15 @@
-import { lazy, Suspense, useCallback, useEffect, useRef } from 'react';
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Navigate, Route, Routes } from 'react-router';
-import { Alert, Button, CircularProgress } from '@mui/material';
+import { Alert, Button } from '@mui/material';
+import Loading from './Loading';
 import { currentUser, feedback, type User } from './api';
 import Account from './Account';
 import Dashboard from './Dashboard';
@@ -13,6 +21,7 @@ type Session = { user: User | null; notice?: string };
 
 export default function App({ name = 'My Notes' }: { name?: string }) {
   const client = useQueryClient();
+  const [loggingOut, setLoggingOut] = useState(false);
   const leaveDraftRef = useRef<null | (() => boolean)>(null);
   const updates = useRef<BroadcastChannel | null>(null);
   const session = useQuery({
@@ -98,6 +107,8 @@ export default function App({ name = 'My Notes' }: { name?: string }) {
           <Account
             key={user.id}
             user={user}
+            busy={loggingOut}
+            setBusy={setLoggingOut}
             onAccountChange={refreshSession}
             canExit={() => leaveDraftRef.current?.() ?? true}
             onExit={(notice) => changeSession(null, notice)}
@@ -122,7 +133,7 @@ export default function App({ name = 'My Notes' }: { name?: string }) {
       </header>
       <main>
         {session.isPending ? (
-          <CircularProgress aria-label="Checking my session" />
+          <Loading label="Checking my session" />
         ) : session.isError ? (
           <Alert
             severity="error"
@@ -141,7 +152,7 @@ export default function App({ name = 'My Notes' }: { name?: string }) {
         {/* Keep the owner-keyed draft mounted but private until retry succeeds. */}
         {session.data && (
           <div hidden={session.isError} className="session-content">
-            <Suspense fallback={<CircularProgress aria-label="Loading page" />}>
+            <Suspense fallback={<Loading label="Loading page" />}>
               <Routes>
                 {user ? (
                   <>
@@ -165,6 +176,7 @@ export default function App({ name = 'My Notes' }: { name?: string }) {
                             owner={user.id}
                             leaveDraftRef={leaveDraftRef}
                             onSessionChange={refreshSession}
+                            loggingOut={loggingOut}
                             sessionHidden={session.isError}
                           />
                         }

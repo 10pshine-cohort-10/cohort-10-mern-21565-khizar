@@ -1,6 +1,20 @@
 * {
   box-sizing: border-box;
 }
+a:focus-visible,
+button:focus-visible,
+.MuiButtonBase-root.Mui-focusVisible {
+  outline: 3px solid #183da7;
+  outline-offset: 2px;
+}
+h1:focus-visible {
+  outline: 2px solid #3356dc;
+  outline-offset: 4px;
+  border-radius: 4px;
+}
+.MuiAlert-root {
+  overflow-wrap: anywhere;
+}
 body {
   margin: 0;
   background: #f7f8fc;
@@ -50,6 +64,7 @@ header {
 main {
   display: grid;
   place-items: center;
+  grid-template-columns: minmax(0, 1fr);
   flex: 1;
   padding: 25px 32px 8vh;
 }
@@ -106,11 +121,11 @@ form {
   padding: 14px 16px;
 }
 .field input::placeholder {
-  color: #6a758d;
+  color: #596984;
   opacity: 1;
 }
 .field fieldset {
-  border-color: #cdd4e1;
+  border-color: #828da2;
 }
 .field .MuiFormHelperText-root {
   margin: 5px 0 0;
@@ -268,6 +283,15 @@ a:hover {
   justify-content: space-between;
   gap: 12px;
 }
+.dashboard .MuiAlert-root {
+  margin-bottom: 18px;
+}
+.dashboard-top,
+.view-bar,
+.dashboard nav,
+.compose-actions {
+  flex-wrap: wrap;
+}
 .dashboard-top {
   margin-bottom: 30px;
 }
@@ -288,8 +312,8 @@ a:hover {
   background: white;
 }
 .views button {
-  width: 39px;
-  height: 34px;
+  width: 44px;
+  height: 44px;
   display: grid;
   place-items: center;
   border: 0;
@@ -372,8 +396,8 @@ a:hover {
 .edit {
   color: #63728c;
   flex: none;
-  width: 36px;
-  height: 36px;
+  width: 44px;
+  height: 44px;
   justify-content: center;
   border-radius: 10px;
   margin: -6px -9px -4px 0;
@@ -388,7 +412,7 @@ a:hover {
 .note time {
   margin-top: auto;
   font-size: 13px;
-  color: #65728a;
+  color: #536482;
 }
 .notes.rows {
   grid-template-columns: 100%;
@@ -420,6 +444,9 @@ a:hover {
   display: grid;
   justify-items: center;
   gap: 10px;
+}
+.notes-state img {
+  max-width: 100%;
 }
 .notes-state h2,
 .notes-state p {
@@ -526,8 +553,11 @@ a:hover {
   outline: none;
   border-color: #3356dc;
 }
+.title-line input[aria-invalid='true'] {
+  border-color: #b3261e;
+}
 .title-line input::placeholder {
-  color: #748096;
+  color: #596984;
 }
 .title-line span,
 .draft-status {
@@ -547,8 +577,8 @@ a:hover {
   font-weight: 600;
   background: transparent;
   color: #31446b;
-  min-width: 39px;
-  min-height: 39px;
+  min-width: 44px;
+  min-height: 44px;
   border: 0;
   border-radius: 8px;
   cursor: pointer;
@@ -610,7 +640,7 @@ a:hover {
   pointer-events: none;
   float: left;
   height: 0;
-  color: #6a758d;
+  color: #596984;
 }
 .draft-status {
   text-align: right;
@@ -638,8 +668,10 @@ a:hover {
     font-size: 22px;
   }
   .tools {
-    padding: 6px 10px;
-    gap: 3px;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(44px, 1fr));
+    padding: 8px;
+    gap: 4px;
   }
   .tools button:nth-child(5),
   .tools button:nth-child(7) {
@@ -664,7 +696,8 @@ a:hover {
   margin-right: 7px;
 }
 .tiptap pre {
-  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   background: #f1f4fa;
   padding: 1rem;
   border-radius: 10px;
@@ -672,4 +705,32 @@ a:hover {
 .tiptap code {
   font-family: monospace;
   background: #f1f4fa;
+}
+
+.tiptap :is(ul, ol) {
+  padding-inline-start: min(1.6em, 10%);
+}
+@media (max-width: 480px) {
+  .MuiDialog-root .MuiDialog-paper {
+    margin: 12px;
+    max-width: calc(100% - 24px);
+    max-height: calc(100% - 24px);
+  }
+  .MuiDialog-root .MuiDialogActions-root {
+    flex-direction: column;
+    gap: 6px;
+    padding: 12px;
+  }
+  .MuiDialog-root .MuiDialogActions-root .MuiButton-root {
+    margin: 0;
+    width: 100%;
+    min-height: 44px;
+  }
+  .title-line {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .title-line span {
+    margin-left: auto;
+  }
 }

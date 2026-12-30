@@ -10,7 +10,8 @@ private note endpoints in module 6 on `feat/notes-api`. I added the sign-in,
 signup and protected workspace screens in module 7 on `feat/auth-ui`.
 I added the module 8 dashboard on `feat/notes-dashboard` and the module 9
 rich text editor on `feat/note-editor`. I added editing and deletion in
-module 10 on `feat/note-edit-delete`.
+module 10 on `feat/note-edit-delete`. Module 11 improves responsive layouts
+and keyboard accessibility on `feat/ui-polish`.
 
 ## What I have implemented
 
@@ -232,12 +233,31 @@ I keep planning documents in ignored `docs/` and reviewer instructions here.
 I preserve `.coderabbit.yaml` unchanged and exclude it from formatting. I keep
 code comments limited to useful configuration or implementation context.
 
+## How I use the keyboard and small screens in module 11
+
+When I open a page, focus moves to its heading. I use **Tab** and **Shift+Tab**
+to move between controls. In the editor I tab from the title to the formatting
+toolbar. **Left** and **Right** cycle through tools, **Home** and **End** jump
+to the first and last tools, and **Enter** applies a tool and returns me to
+the note body. I can also tab past the toolbar in one step.
+
+An invalid note moves focus to the field with the error. Delete and discard
+dialogs focus the safe action first. **Escape** closes the dialog and returns
+focus to the control that opened it. After saving or deleting, I see a
+confirmation on the dashboard.
+
+On narrow screens the toolbar wraps, dialog buttons stack, and note cards
+use a single column. Long text and code wrap within the editor.
+
 ## How I edit and delete notes in module 10
 
 I select the pencil on a note to open `/notes/:id/edit`. I can change the
 title, the formatted body or both. **Save changes** sends only the fields
 I changed and returns me to the most recently updated notes. **Cancel**
 returns to my previous page and layout. I confirm before discarding edits.
+
+While sign-out is pending the editor locks. If sign-out fails, I can resume
+editing the same draft.
 
 **Delete note** opens a confirmation dialog showing the saved title.
 **Keep note** leaves the draft intact. **Delete permanently** removes the
@@ -443,7 +463,12 @@ saving. The server always assigns ownership from the authenticated session.
 
 I replace `:id` with the 24-digit hexadecimal `note.id` returned by POST.
 For DELETE I send the original detail response’s `revision` in the
-`X-Expected-Revision` header. Each save increments it. Missing or invalid
+`X-Expected-Revision` header. This opaque string identifies the saved content,
+timestamp and write counter. I reopen any editor that still has a numeric
+revision before confirming deletion. When deploying or rolling back, I route
+DELETE only to servers that validate the snapshot, or disable DELETE until
+they are available. Older saves that bypass the counter still invalidate the
+snapshot if they change the title, body or update time. Missing or invalid
 revisions return 400. A detail response includes `id`, `revision`, `title`, `contentHtml`, `createdAt` and
 `updatedAt`. List items replace the HTML with a plain-text `preview` of up to
 160 Unicode code points. I render titles and previews as text. The server

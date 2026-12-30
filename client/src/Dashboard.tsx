@@ -1,7 +1,14 @@
-import { useEffect, useRef } from 'react';
+import { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link, useSearchParams } from 'react-router';
-import { Alert, Button, CircularProgress } from '@mui/material';
+import {
+  Link,
+  useLocation,
+  useNavigationType,
+  useSearchParams,
+} from 'react-router';
+import { Alert, Button } from '@mui/material';
+import Loading from './Loading';
+import PageHeading from './PageHeading';
 import { ApiError, listNotes, noteKeys, type NoteSummary } from './api';
 
 const date = new Intl.DateTimeFormat(undefined, {
@@ -81,10 +88,11 @@ export default function Dashboard({
   const page = pageNumber(params);
   const list = params.get('view') === 'list';
   const search = locationFor(page, list);
-  const heading = useRef<HTMLHeadingElement>(null);
+  const location = useLocation();
+  const operation =
+    useNavigationType() === 'REPLACE' ? location.state?.noteAction : null;
   function goToPage(target: number) {
     setParams(locationFor(target, list));
-    heading.current?.focus();
   }
   const notes = useQuery({
     queryKey: noteKeys.page(userId, page),
@@ -102,9 +110,17 @@ export default function Dashboard({
   return (
     <section className="dashboard" aria-labelledby="dashboard-title">
       <div className="dashboard-top">
-        <h1 ref={heading} tabIndex={-1} id="dashboard-title">
+        <PageHeading
+          key={page}
+          id="dashboard-title"
+          describedBy={
+            operation === 'save' || operation === 'delete'
+              ? 'note-result'
+              : undefined
+          }
+        >
           My notes
-        </h1>
+        </PageHeading>
         <Button component={Link} variant="contained" to={'/notes/new' + search}>
           <svg
             width="19"
@@ -119,11 +135,13 @@ export default function Dashboard({
           New note
         </Button>
       </div>
+      {(operation === 'save' || operation === 'delete') && (
+        <Alert id="note-result" severity="success" role="status">
+          {operation === 'delete' ? 'Note deleted.' : 'Note saved.'}
+        </Alert>
+      )}
       {notes.isPending ? (
-        <div className="notes-state" role="status">
-          <CircularProgress size={30} aria-label="Loading my notes" />
-          Loading my notes…
-        </div>
+        <Loading label="Loading my notes" />
       ) : notes.isError ? (
         <Alert
           severity="error"

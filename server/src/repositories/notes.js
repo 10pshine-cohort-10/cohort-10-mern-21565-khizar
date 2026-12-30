@@ -1,14 +1,31 @@
+import { createHash } from 'node:crypto';
 import { AppError } from '../errors/app-error.js';
 import { databaseOperation } from '../errors/database-error.js';
 import { objectId, noteInput, noteUpdate, pagination } from './validation.js';
 
 /** @param {import('../models/index.js').Note & { _id: import('mongoose').Types.ObjectId }} note */
+function snapshotRevision(note) {
+  // Legacy writers update content without incrementing the stored counter.
+  return createHash('sha256')
+    .update(
+      JSON.stringify([
+        note._id,
+        note.revision,
+        note.updatedAt,
+        note.title,
+        note.contentHtml,
+      ]),
+    )
+    .digest('hex');
+}
+
+/** @param {Parameters<typeof snapshotRevision>[0]} note */
 function publicNote(note) {
   return {
     id: note._id.toString(),
     ownerId: note.ownerId.toString(),
     title: note.title,
-    revision: note.revision,
+    revision: snapshotRevision(note),
     contentHtml: note.contentHtml,
     createdAt: note.createdAt,
     updatedAt: note.updatedAt,
@@ -71,19 +88,28 @@ export function createNoteRepository(Note) {
         return publicNote(note);
       });
     },
-    /** @param {string} ownerId @param {string} id @param {number} revision */
+    /** @param {string} ownerId @param {string} id @param {string} revision */
     delete(ownerId, id, revision) {
       return databaseOperation(async () => {
         const owned = {
           _id: objectId.parse(id),
           ownerId: objectId.parse(ownerId),
         };
-        // Older documents have no revision until their first update.
-        const version =
-          revision === 0
+        const note = await Note.findOne(owned).exec();
+        if (!note) throw new AppError('NOT_FOUND');
+        if (snapshotRevision(note) !== revision)
+          throw new AppError('NOTE_CHANGED');
+
+        // Recheck the exact stored fields atomically in case a writer raced the read.
+        const result = await Note.deleteOne({
+          ...owned,
+          title: note.title,
+          contentHtml: note.contentHtml,
+          updatedAt: note.updatedAt,
+          ...(note.revision === 0
             ? { $or: [{ revision: 0 }, { revision: { $exists: false } }] }
-            : { revision };
-        const result = await Note.deleteOne({ ...owned, ...version }).exec();
+            : { revision: note.revision }),
+        }).exec();
         if (result.deletedCount === 1) return;
         if (await Note.exists(owned).exec()) throw new AppError('NOTE_CHANGED');
         throw new AppError('NOT_FOUND');

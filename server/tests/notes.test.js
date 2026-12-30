@@ -15,7 +15,7 @@ describe('Note service', () => {
       const note = {
         id: '1',
         ownerId: '2',
-        revision: 0,
+        revision: 'a'.repeat(64),
         title: 'Title',
         contentHtml: '<p>' + text + 'extra</p>',
         createdAt: new Date(),
@@ -232,9 +232,11 @@ describe('Private notes API', function () {
         .expect(200);
       expect(renamed.body.note.contentHtml).to.equal('<em>Updated</em>');
       await request(app).get(url).set(alice).expect(200, renamed.body);
-      expect(note.revision).to.equal(0);
-      expect(changed.body.note.revision).to.equal(1);
-      expect(renamed.body.note.revision).to.equal(2);
+      expect(note.revision).to.match(/^[a-f0-9]{64}$/);
+      expect(changed.body.note.revision).not.to.equal(note.revision);
+      expect(renamed.body.note.revision).not.to.equal(
+        changed.body.note.revision,
+      );
       await request(app).delete(url).set(alice).expect(400);
       await request(app)
         .delete(url)
@@ -342,7 +344,9 @@ describe('Private notes API', function () {
         for (const call of [
           request(app).get(path),
           request(app).patch(path).send({ title: 'Changed' }),
-          request(app).delete(path).set('X-Expected-Revision', '0'),
+          request(app)
+            .delete(path)
+            .set('X-Expected-Revision', result.body.note.revision),
         ]) {
           const response = await call.set(alice).expect(404);
           expect(response.body.error.code).to.equal('NOT_FOUND');

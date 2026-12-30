@@ -12,7 +12,7 @@ const account = { id: 'abc', displayName: 'Jamie', email: 'jamie@example.com' };
 const note = {
   id: '1'.repeat(24),
   title: 'Weekly plan',
-  revision: 7,
+  revision: 'a'.repeat(64),
   preview: '<img src=x onerror=alert(1)>',
   createdAt: '2026-10-01T09:00:00.000Z',
   updatedAt: '2026-10-10T10:00:00.000Z',
@@ -70,7 +70,9 @@ it('shows loading, a private empty dashboard and the create destination', async 
     expect(screen.getByText(account.email)).toBeTruthy();
     expect(screen.queryByRole('navigation')).toBeNull();
     await user.click(screen.getByRole('link', { name: /New note/ }));
-    await screen.findByRole('heading', { name: 'New note' });
+    expect(await screen.findByRole('heading', { name: 'New note' })).toBe(
+      document.activeElement,
+    );
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     await screen.findByText('No notes yet');
   } catch (error) {
@@ -178,6 +180,33 @@ it('rechecks the session and isolates results after an account switch', async ()
   }
 });
 
+it('moves through formatting with arrows and tabs directly to the note body', async () => {
+  try {
+    const user = open('/notes/new');
+    const title = await screen.findByLabelText('Note title');
+    const bold = await screen.findByRole('button', { name: 'Bold' });
+    const body = screen.getByRole('textbox', { name: 'Note body' });
+    await user.click(title);
+    await user.tab();
+    expect(document.activeElement).toBe(bold);
+    await user.keyboard('{ArrowLeft}');
+    expect(document.activeElement).toBe(
+      screen.getByRole('button', { name: 'Redo' }),
+    );
+    await user.keyboard('{ArrowRight}{ArrowRight}');
+    const italic = screen.getByRole('button', { name: 'Italic' });
+    expect(document.activeElement).toBe(italic);
+    await user.tab();
+    expect(document.activeElement).toBe(body);
+    await user.tab({ shift: true });
+    expect(document.activeElement).toBe(italic);
+    await user.keyboard('{End}{Home}');
+    expect(document.activeElement).toBe(bold);
+  } catch (error) {
+    throw new Error('Keyboard formatting failed', { cause: error });
+  }
+});
+
 it('requires a title and confirms before discarding an unsaved note', async () => {
   try {
     fetchMock.mockResolvedValue(response(empty));
@@ -189,7 +218,14 @@ it('requires a title and confirms before discarding an unsaved note', async () =
       'needs a title',
     );
     expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(title);
+    expect(title.getAttribute('aria-invalid')).toBe('true');
+    expect(title.getAttribute('aria-describedby')?.split(' ')).toContain(
+      screen.getByRole('alert').id,
+    );
     await user.type(title, 'Draft');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(title.getAttribute('aria-invalid')).toBe('false');
     const unload = new Event('beforeunload', { cancelable: true });
     window.dispatchEvent(unload);
     expect(unload.defaultPrevented).toBe(true);
@@ -243,6 +279,7 @@ it('retains a failed draft, prevents duplicate submissions and invalidates cache
       }),
     ]);
     finish(response({ note: { id: note.id } }, 201));
+    await screen.findByText('Note saved.');
     await screen.findByText(note.title);
     expect(
       client.getQueryState(noteKeys.page(account.id, 2))?.isInvalidated,
@@ -311,6 +348,7 @@ it('does not abort an in-flight save when a session recheck fails', async () => 
     await user.click(retry);
     await screen.findByRole('button', { name: 'Saving…' });
     finish(response({ note: { id: note.id } }, 201));
+    await screen.findByText('Note saved.');
     await screen.findByText(note.title);
     expect(
       fetchMock.mock.calls.filter(([path]) => path === '/api/notes'),
@@ -329,6 +367,46 @@ const detail = response({
 });
 const csrf = response({ csrfToken: 'fresh' });
 const missing = response({ error: { code: 'NOT_FOUND' } }, 404);
+
+it('locks the editor throughout sign-out and restores the draft after failure', async () => {
+  const confirm = jest.spyOn(window, 'confirm').mockReturnValue(true);
+  try {
+    let finish: (value: Response) => void = () => {};
+    fetchMock
+      .mockResolvedValueOnce(detail)
+      .mockResolvedValueOnce(csrf)
+      .mockReturnValueOnce(
+        new Promise<Response>((resolve) => {
+          finish = resolve;
+        }),
+      );
+    const user = open(editPath);
+    const title = await screen.findByDisplayValue(note.title);
+    const body = screen.getByRole('textbox', { name: 'Note body' });
+    await user.type(title, ' draft');
+    await user.click(screen.getByRole('button', { name: 'Sign out' }));
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(title.hasAttribute('disabled')).toBe(true);
+    expect(body.getAttribute('contenteditable')).toBe('false');
+    for (const name of ['Save changes', 'Delete note', 'Bold']) {
+      expect(
+        screen.getByRole('button', { name }).hasAttribute('disabled'),
+      ).toBe(true);
+    }
+    await user.type(title, ' lost');
+    finish(response({ error: { code: 'RATE_LIMITED' } }, 429));
+    await screen.findByRole('alert');
+    expect(screen.getByDisplayValue(note.title + ' draft')).toBe(title);
+    expect(body.getAttribute('contenteditable')).toBe('true');
+    await user.type(title, ' resumed');
+    expect(screen.getByDisplayValue(note.title + ' draft resumed')).toBe(title);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  } catch (error) {
+    throw new Error('Editor sign-out lock failed', { cause: error });
+  } finally {
+    confirm.mockRestore();
+  }
+});
 
 it('loads formatting, retains failed edits and patches only the changed title', async () => {
   try {
@@ -420,10 +498,13 @@ it('requires confirmation, permits cancellation and retries a failed deletion on
       expect.objectContaining({
         method: 'DELETE',
         body: undefined,
-        headers: expect.objectContaining({ 'X-Expected-Revision': '7' }),
+        headers: expect.objectContaining({
+          'X-Expected-Revision': note.revision,
+        }),
       }),
     ]);
     finish(response(undefined, 204));
+    await screen.findByText('Note deleted.');
     await screen.findByText('No notes yet');
     expect(screen.queryByDisplayValue(note.title)).toBeNull();
   } catch (error) {
