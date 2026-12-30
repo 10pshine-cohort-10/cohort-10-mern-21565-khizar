@@ -10,6 +10,10 @@ const userResponse = z.object({
 export type User = z.infer<typeof userResponse>['user'];
 const csrfResponse = z.object({ csrfToken: z.string().min(1) });
 const messages = {
+  NOTE_CHANGED:
+    'This note changed elsewhere and wasn’t deleted. I can copy my edits, choose Cancel and reopen the latest version before deleting it.',
+  NOT_FOUND:
+    'I can’t find this note. It may have been deleted or belong to another account.',
   ACCOUNT_CHANGED:
     'My signed-in account changed. I need to check which account is active.',
   INVALID_CREDENTIALS: 'I couldn’t sign in with that email and password.',
@@ -76,7 +80,7 @@ export function submitAuth(
       ]
     | ['logout', User['id']]
 ) {
-  return request('auth/csrf', {})
+  return request(action === 'logout' ? 'auth/logout/csrf' : 'auth/csrf', {})
     .then((data) =>
       request('auth/' + action, {
         method: 'POST',
@@ -111,8 +115,11 @@ export type NoteSummary = z.infer<typeof notePage>['items'][number];
 export const pageSize = 6;
 export const noteKeys = {
   all: (owner: string) => ['notes', owner] as const,
+  detail: (owner: string, id: string) =>
+    [...noteKeys.all(owner), 'detail', id] as const,
+  lists: (owner: string) => [...noteKeys.all(owner), 'list'] as const,
   page: (owner: string, page: number) =>
-    [...noteKeys.all(owner), 'list', page, pageSize] as const,
+    [...noteKeys.lists(owner), page, pageSize] as const,
 };
 export function listNotes(owner: string, page: number, signal: AbortSignal) {
   return request(`notes?page=${page}&pageSize=${pageSize}`, {
@@ -132,23 +139,60 @@ export const draftSchema = z.object({
     .max(50000, 'My formatted note can have up to 50,000 characters.'),
 });
 export type Draft = z.infer<typeof draftSchema>;
-const createdNote = z.object({
-  note: z.object({ id: z.string().regex(/^[a-f0-9]{24}$/i) }),
-});
 
-export function createNote(owner: string, draft: Draft, signal: AbortSignal) {
+const noteId = z.string().regex(/^[a-f0-9]{24}$/i);
+const storedNote = z.object({
+  id: noteId,
+  revision: z.int().nonnegative(),
+  title: z.string(),
+  contentHtml: z.string(),
+});
+export type StoredNote = z.infer<typeof storedNote>;
+export function getNote(owner: string, id: string, signal: AbortSignal) {
+  if (!noteId.safeParse(id).success)
+    return Promise.reject(new ApiError('NOT_FOUND'));
+  return request('notes/' + id, {
+    signal,
+    headers: { 'X-Expected-User-Id': owner },
+  }).then((data) => {
+    const { note } = z.object({ note: storedNote }).parse(data);
+    if (note.id.toLowerCase() !== id.toLowerCase())
+      throw new ApiError('UNAVAILABLE');
+    return note;
+  });
+}
+
+type NoteWrite =
+  | { method: 'POST'; body: Draft }
+  | { method: 'PATCH'; id: string; body: Partial<Draft> }
+  | { method: 'DELETE'; id: string; revision: number };
+
+export function writeNote(
+  owner: string,
+  write: NoteWrite,
+  signal: AbortSignal,
+) {
+  const path =
+    write.method === 'POST' ? 'notes' : 'notes/' + noteId.parse(write.id);
   return request('auth/csrf', { signal })
     .then((data) =>
-      request('notes', {
-        method: 'POST',
+      request(path, {
+        method: write.method,
         signal,
         headers: {
           'Content-Type': 'application/json',
           'X-CSRF-Token': csrfResponse.parse(data).csrfToken,
           'X-Expected-User-Id': owner,
+          ...(write.method === 'DELETE'
+            ? { 'X-Expected-Revision': String(write.revision) }
+            : {}),
         },
-        body: JSON.stringify(draft),
+        body:
+          write.method === 'DELETE' ? undefined : JSON.stringify(write.body),
       }),
     )
-    .then((data) => createdNote.parse(data).note);
+    .then((data) => {
+      if (write.method !== 'DELETE')
+        z.object({ note: z.object({ id: noteId }) }).parse(data);
+    });
 }

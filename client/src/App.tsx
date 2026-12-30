@@ -4,9 +4,9 @@ import { Navigate, Route, Routes } from 'react-router';
 import { Alert, Button, CircularProgress } from '@mui/material';
 import { currentUser, feedback, type User } from './api';
 import Account from './Account';
-import Dashboard, { EditorPreview } from './Dashboard';
+import Dashboard from './Dashboard';
 
-const NewNote = lazy(() => import('./NewNote'));
+const NoteEditor = lazy(() => import('./NoteEditor'));
 const AuthForm = lazy(() => import('./AuthForm'));
 const key = ['session'];
 type Session = { user: User | null; notice?: string };
@@ -155,17 +155,21 @@ export default function App({ name = 'My Notes' }: { name?: string }) {
                         />
                       }
                     />
-                    <Route
-                      path="/notes/new"
-                      element={
-                        <NewNote
-                          key={user.id}
-                          owner={user.id}
-                          leaveDraftRef={leaveDraftRef}
-                        />
-                      }
-                    />
-                    <Route path="/notes/:id/edit" element={<EditorPreview />} />
+                    {['/notes/new', '/notes/:id/edit'].map((path) => (
+                      <Route
+                        key={path}
+                        path={path}
+                        element={
+                          <NoteEditor
+                            key={user.id}
+                            owner={user.id}
+                            leaveDraftRef={leaveDraftRef}
+                            onSessionChange={refreshSession}
+                            sessionHidden={session.isError}
+                          />
+                        }
+                      />
+                    ))}
                   </>
                 ) : (
                   ['login', 'register'].map((path) => (

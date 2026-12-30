@@ -46,9 +46,8 @@ export async function createAuthRouter(database, config) {
       res.set('Cache-Control', 'no-store');
       next();
     });
-    const { protectWrites, issueToken } = createCsrfProtection(
-      config.SESSION_SECRET,
-    );
+    const { protectWrites, issueToken, protectLogout, issueLogoutToken } =
+      createCsrfProtection(config.SESSION_SECRET);
     const attempts = attemptLimit(20);
     router.post(['/auth/register', '/auth/login'], attempts);
     router.use('/auth', validateAuth);
@@ -63,8 +62,9 @@ export async function createAuthRouter(database, config) {
         rolling: true,
         cookie: { ...cookie, maxAge: 24 * 60 * 60 * 1000 },
       }),
-      protectWrites,
     );
+    router.post('/auth/logout', protectLogout, controller.logout);
+    router.use(['/auth', '/notes'], protectWrites);
     const anonymousTokens = attemptLimit(60);
     const sessionTokens = attemptLimit(60, (req) => req.sessionID);
     router.get(
@@ -74,6 +74,15 @@ export async function createAuthRouter(database, config) {
         return limit(req, res, next);
       },
       issueToken,
+    );
+    const logoutTokens = attemptLimit(10, (req) => req.sessionID);
+    router.get(
+      '/auth/logout/csrf',
+      (req, res, next) => {
+        if (!req.session.userId) return next(new AppError('UNAUTHENTICATED'));
+        return logoutTokens(req, res, next);
+      },
+      issueLogoutToken,
     );
     router.use('/notes', requireUser(auth));
     const notes = noteController(
@@ -93,7 +102,6 @@ export async function createAuthRouter(database, config) {
     router.post('/auth/register', controller.register);
     router.post('/auth/login', controller.login);
     router.get('/auth/me', requireUser(auth), controller.me);
-    router.post('/auth/logout', controller.logout);
     return router;
   } catch (error) {
     throw new Error('I could not initialize authentication.', { cause: error });

@@ -42,6 +42,7 @@ const noteSchema = new mongoose.Schema(
       ref: 'User',
     },
     title: { type: String, required: true, trim: true, maxlength: 200 },
+    revision: { type: Number, required: true, default: 0 },
     contentHtml: { type: String, default: '', maxlength: 50000 },
   },
   options,

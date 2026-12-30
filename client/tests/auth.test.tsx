@@ -169,6 +169,7 @@ it('clears private data on logout only after server confirmation', async () => {
     await user.click(logout);
     expect(await screen.findByLabelText('Password')).toBeTruthy();
     expect(client.getQueryData(['notes'])).toBeUndefined();
+    expect(fetchMock.mock.calls[3][0]).toBe('/api/auth/logout/csrf');
     expect(fetchMock.mock.calls[4][0]).toBe('/api/auth/logout');
   } catch (error) {
     throw new Error('Logout failed', { cause: error });
