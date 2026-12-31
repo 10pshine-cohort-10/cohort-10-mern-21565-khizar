@@ -1,0 +1,67 @@
+name: notes-quality
+services:
+  postgres:
+    profiles: [quality]
+    image: postgres:16-bookworm@sha256:cd0e9518bda5f2ea667ff84d22795d089720c883f288e215d97ce57437e8ef37
+    environment:
+      POSTGRES_USER: sonar
+      POSTGRES_PASSWORD: ${SONAR_DB_PASSWORD:?Generate the root .env first}
+      POSTGRES_DB: sonar
+    volumes:
+      - sonar-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD', 'pg_isready', '-U', 'sonar', '-d', 'sonar']
+      interval: 5s
+      timeout: 5s
+      retries: 12
+  sonarqube:
+    profiles: [quality]
+    image: sonarqube:community@sha256:823d10b1fb7b1524c9abd339f13caefbe52a5d1e26f5b3d436099b0aa7e941dc
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SONAR_JDBC_URL: jdbc:postgresql://postgres:5432/sonar
+      SONAR_JDBC_USERNAME: sonar
+      SONAR_JDBC_PASSWORD: ${SONAR_DB_PASSWORD:?Generate the root .env first}
+    ports:
+      - '127.0.0.1:9000:9000'
+    volumes:
+      - sonar-data:/opt/sonarqube/data
+      - sonar-extensions:/opt/sonarqube/extensions
+      - sonar-logs:/opt/sonarqube/logs
+    ulimits:
+      nofile: 131072
+      nproc: 8192
+  scanner:
+    profiles: [scan]
+    image: sonarsource/sonar-scanner-cli@sha256:8bb84373f00346f9a579adb7ccb2999f8cd050ab7167fa9ae08a16069de03c84
+    environment:
+      SONAR_HOST_URL: http://sonarqube:9000
+      SONAR_TOKEN:
+    working_dir: /usr/src
+    volumes:
+      - ./sonar-project.properties:/usr/src/sonar-project.properties:ro
+      - ./client/src:/usr/src/client/src:ro
+      - ./client/tests:/usr/src/client/tests:ro
+      - ./server/src:/usr/src/server/src:ro
+      - ./server/tests:/usr/src/server/tests:ro
+      - type: bind
+        source: ./client/coverage/lcov.info
+        target: /usr/src/client/coverage/lcov.info
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./server/coverage/lcov.info
+        target: /usr/src/server/coverage/lcov.info
+        read_only: true
+        bind:
+          create_host_path: false
+    command:
+      ['-Dsonar.working.directory=/tmp/scan', '-Dsonar.qualitygate.wait=true']
+volumes:
+  sonar-db:
+  sonar-data:
+  sonar-extensions:
+  sonar-logs:
