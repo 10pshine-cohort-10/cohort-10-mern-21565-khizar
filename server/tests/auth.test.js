@@ -318,6 +318,29 @@ describe('Authentication API', function () {
     }
   });
 
+  it('withholds a CSRF token when the store fails and allows a fresh request', async () => {
+    const write = mock.method(
+      MongoStore.prototype,
+      'set',
+      /** @type {typeof MongoStore.prototype.set} */
+      (
+        (_id, _data, callback) => {
+          callback?.(new Error('private-store-error'));
+        }
+      ),
+    );
+    try {
+      const failed = await request(app).get('/api/auth/csrf').expect(503);
+      expect(failed.body.error.code).to.equal('DATABASE_UNAVAILABLE');
+      expect(failed.body).not.to.have.property('csrfToken');
+      expect(failed.headers).not.to.have.property('set-cookie');
+      expect(logs).not.to.include('private-store-error');
+    } finally {
+      write.mock.restore();
+    }
+    await csrf();
+  });
+
   it('removes a partially saved session without issuing a cookie or retrying', async () => {
     try {
       await register();
